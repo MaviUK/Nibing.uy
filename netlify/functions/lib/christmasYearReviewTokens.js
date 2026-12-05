@@ -1,6 +1,6 @@
 "use strict";
 const {randomBytes,createHash}=require("node:crypto");
-const {buildYearReview}=require("./christmasYearReview.js");
+const {buildYearReview,SKIP_KEYS}=require("./christmasYearReview.js");
 const {renderYearReview}=require("./christmasYearReviewPng.js");
 const STORE="n64-christmas-2026-year-review-private";
 const EXPIRES=Date.parse("2027-02-01T00:00:00Z");
@@ -16,6 +16,11 @@ function validReview(r){
     !Array.isArray(r.rows)||r.rows.length>50||
     typeof r.perfect!=="boolean"||
     !["PERFECT STREAK","CLEAN MACHINE","STREAK STARTER","THANK YOU"].includes(r.badge))return false;
+ if(r.skipBreakdown!=null){
+  const b=r.skipBreakdown;
+  if(typeof b!=="object"||Array.isArray(b)||Object.keys(b).length!==SKIP_KEYS.length||
+     !SKIP_KEYS.every(k=>count(b[k]))||SKIP_KEYS.reduce((n,k)=>n+b[k],0)!==r.skips)return false;
+ }
  return r.rows.every(row=>row&&LABEL.test(row.label)&&
   typeof row.display==="string"&&/^[A-Za-z0-9 +()]{1,90}$/.test(row.display)&&
   (row.streak===null||count(row.streak))&&
@@ -24,9 +29,9 @@ function validReview(r){
 // Only an authorised campaign-preparation caller may issue a token after
 // verifying the recipient and the current schedule. This stores summary
 // data only, without customer refs, email addresses, job IDs or raw visits.
-async function prepareReview({account,subscriptions,asOf,store,now=Date.now()}){
+async function prepareReview({account,subscriptions,asOf,store,now=Date.now(),skipDetails=null}){
  if(!store||now>=EXPIRES)throw Error("campaign_unavailable");
- const card=buildYearReview(account,subscriptions,{asOf,now});
+ const card=buildYearReview(account,subscriptions,{asOf,now,skipDetails});
  if(!validReview(card))throw Error("review_unverified");
  const token=randomBytes(32).toString("hex");
  await store.setJSON(key(token),{expires:EXPIRES,card});
