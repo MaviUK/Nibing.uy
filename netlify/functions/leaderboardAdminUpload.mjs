@@ -9,6 +9,7 @@ import {getStore} from "@netlify/blobs";
 import crypto from "node:crypto";
 import uploadCsrf from "./lib/leaderboardOwnerCsrf.js";
 import overdue from "./lib/squeegeeOverduePenalty.js";
+import scheduleCache from "./lib/christmasYearReviewScheduleStore.js";
 
 const PATH="/leaderboard-admin/upload";
 const HOST="https://nibing.uy";
@@ -27,7 +28,7 @@ function page(html,status=200,extraHeaders={}){
   return new Response('<!doctype html><html lang="en"><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<title>Customer HQ • Private History Setup</title>'+
-    '<script type="module" src="/leaderboard-admin-sqg-import-20261128.mjs"></script>'+
+    '<script type="module" src="/leaderboard-admin-sqg-import-20261128.mjs?v=20261205-review"></script>'+
     '<style>body{background:#121728;color:white;font:16px/1.5 system-ui;'+
     'margin:0;padding:18px}main{max-width:620px;margin:auto}h1{font-size:27px}'+
     'section{padding:16px;margin:16px 0;background:#28334c;border-left:4px solid #f7c948}'+
@@ -152,16 +153,16 @@ export default async function handler(request,ctx){
       '</p>'+(summary?'<p><strong>STREAK SCORING:</strong> '+
         (perJobReady?'PER SQUEEGEE JOB — CORRECTED':
           'OLDER CUSTOMER-WIDE CALCULATION — REIMPORT REQUIRED')+'</p>':'')+'</section>'+
-      '<section><h2>Upload your normal Squeegee backup</h2><p><small>Importer revision: 28 November 2026 — NBG references supported</small></p>'+
+      '<section><h2>Upload your normal Squeegee backup</h2><p><small>Importer revision: 5 December 2026 — cleaning history and Year in Review together</small></p>'+
       '<form id="hq-history-upload-form" method="post" enctype="multipart/form-data" action="'+PATH+'">'+
       '<input type="hidden" name="csrf" value="'+escape(csrfToken)+'">'+
       '<label for="hq-history-file">Choose your latest Squeegee .sqg backup</label>'+
       '<input id="hq-history-file" type="file" name="history" accept=".sqg,application/octet-stream,.json,application/json" aria-describedby="hq-upload-help hq-upload-error" required>'+
-      '<p id="hq-upload-help"><small>Select the manual backup downloaded from Squeegee (usually about 30 MB). Your browser unpacks and checks it on your phone, then privately uploads only the small verified customer-score history. No more JSON conversion or separate spreadsheet is needed. Keep this tab open during processing. The original backup is not uploaded.</small></p>'+
+      '<p id="hq-upload-help"><small>Select the manual backup downloaded from Squeegee (usually about 30 MB). Your browser unpacks and checks it on your phone, then privately saves the verified customer-score history and current four-weekly subscription summary. One backup updates both the leaderboard and the Year in Review. No more JSON conversion or separate spreadsheet is needed. Keep this tab open during processing. The original backup is not uploaded.</small></p>'+
       '<p id="hq-upload-error" role="alert" aria-live="assertive"></p>'+
       '<progress id="hq-upload-progress" value="0" max="100" style="width:100%;display:none"></progress>'+
-      '<button id="hq-import-button" type="submit" disabled>Process Squeegee backup and update points</button></form>'+
-      '<p><small>The usual Squeegee archive can be up to 65 MB. The reduced private import must fit below 3.8 MB. Customer names, emails, invoices and raw backup files are never sent to the archive decoder. Updated scores replace the last verified snapshot without doubling points, and existing withdrawals are preserved.</small></p></section>'+
+      '<button id="hq-import-button" type="submit" disabled>Process backup and update leaderboard &amp; Year in Review</button></form>'+
+      '<p><small>The usual Squeegee archive can be up to 65 MB. The reduced history must fit below 3.8 MB and the separate subscription summary below 1.7 MB. Both are submitted automatically from the same selected backup. Customer names, emails, invoices and raw backup files are never sent to the archive decoder. Updated scores replace the last verified snapshot without doubling points, and existing withdrawals are preserved.</small></p></section>'+
       '<p><a href="/leaderboard-admin">← Back to Leaderboard Admin</a></p>'+
       '<p><a href="/customer-hq?ntl-drawer-state=hidden">Open Customer HQ</a></p>');
   }
@@ -178,6 +179,43 @@ export default async function handler(request,ctx){
       cookie,token:form.get("csrf"),env:process.env,headers:request.headers,
     }))return page('<section>The secure upload session was not verified. No customer data was imported. '+
       '<a href="'+PATH+'">Return to the import form and select the file again.</a></section>',403);
+    // The browser processes the original archive just once. Its second small
+    // request saves the schedule only after the normal history import has
+    // succeeded, binding it to that exact private blob revision.
+    if(form.get("action")==="save_review_schedule"){
+      try{
+        const scheduleFile=form.get("schedule");
+        const revision=form.get("historyRevision");
+        if(!scheduleFile||typeof scheduleFile.text!=="function"||
+           scheduleFile.size<50||scheduleFile.size>1_700_000||
+           typeof revision!=="string"||!revision||revision.length>256)
+          return page("<section>Invalid Year in Review schedule. The cleaning history may already be updated; retry the same backup.</section>",400);
+        const current=await store.getWithMetadata(hq.DATA_KEY,{type:"json",consistency:"strong"});
+        if(!current?.data||current.etag!==revision)
+          return page("<section>The imported history changed before the subscription summary could be saved. Reimport the latest backup.</section>",409);
+        const schedule=JSON.parse(await scheduleFile.text());
+        const privateStore=getStore({name:scheduleCache.STORE,consistency:"strong"});
+        const clean=await scheduleCache.saveSchedule(privateStore,{schedule,snapshot:current.data,revision});
+        const confirmed=await scheduleCache.loadSchedule(privateStore,{snapshot:current.data,revision});
+        const latest=await store.getWithMetadata(hq.DATA_KEY,{type:"json",consistency:"strong"});
+        if(!confirmed||latest?.etag!==revision)
+          return page("<section>Cleaning history was imported, but the current subscription summary could not be confirmed. Retry the same backup.</section>",409);
+        const active=clean.accounts.filter(a=>a.jobs.length>0);
+        const bins=active.reduce((sum,a)=>sum+a.jobs.reduce((n,j)=>n+j.quantity,0),0);
+        return page('<section><strong>LEADERBOARD &amp; YEAR IN REVIEW UPDATED</strong>'+
+          '<p>Verified backup date: '+escape(current.data.asOf)+
+          ' · Imported active customers: '+current.data.accounts.length+
+          ' · Verified paid bins: '+(current.data.summary?.verifiedPaidBins??"Not available")+
+          ' · Active four-weekly customers: '+active.length+
+          ' · Active four-weekly bins: '+bins+'</p>'+
+          '<p>Cleaning history and current subscription data are saved privately. No duplicate points have been added, and no Squeegee records or emails were changed.</p>'+
+          '<p>You can now preview customer reviews without uploading the backup again.</p></section>'+
+          '<p><a href="/leaderboard-admin">← Back to Leaderboard Admin</a></p>'+
+          '<p><a href="/leaderboard-admin/christmas-review/batches">OPEN 2026 YEAR IN REVIEW →</a></p>');
+      }catch{
+        return page("<section>Cleaning history may already be saved, but the Year in Review subscription summary was not confirmed. Retry the same original backup; existing verified scores will not be duplicated.</section>",409);
+      }
+    }
     const file=form.get("history");
     if(!file||typeof file.text!=="function"||file.size<100||
        file.size>3_800_000)
@@ -227,7 +265,8 @@ export default async function handler(request,ctx){
     if(previous?.sourceHash===hash && previous?.penaltySourceVersion===overdue.VERSION &&
        previous?.scoringVersion===validated.scoringVersion)
       return page("<section>Already imported — no duplicate points awarded.</section>"+
-        '<p><a href="'+PATH+'">Return to setup</a></p>');
+        '<p><a href="'+PATH+'">Return to setup</a></p>',200,
+        previousRecord?.etag?{"X-Year-Review-History-Revision":previousRecord.etag}:{});
     // Save the refreshed permissions before the refreshed history. Any
     // mismatch of source dates hides public names, including withdrawals.
     // A withheld or withdrawn customer never becomes public on refresh.
@@ -267,7 +306,8 @@ export default async function handler(request,ctx){
       'No-email accounts are excluded from the public leaderboard but their historical XP is retained. '+
       validated.summary.duplicateEmailCount+' shared-email addresses require manual identity verification for portal sign-in.</p></section>'+
       '<p><a href="/leaderboard-admin">← Back to Leaderboard Admin</a></p>'+
-      '<p><a href="/customer-hq?ntl-drawer-state=hidden">Open Customer HQ</a></p>');
+      '<p><a href="/customer-hq?ntl-drawer-state=hidden">Open Customer HQ</a></p>',200,
+      saved?.etag?{"X-Year-Review-History-Revision":saved.etag}:{});
   }catch(error){
     return importFailure(stage,error);
   }
