@@ -85,5 +85,6 @@ export default async function handler(request,context){
   return page('<p>Private owner preview: '+esc(account.ref)+' &middot; recorded through '+esc(snapshot.asOf)+'</p>'+image+result+form(token,ref));
  }catch{return page("<p>Could not verify the review or schedule. No email was sent.</p>"+form(token),400);}
 }
-export const config={path:PATH,method:["GET","POST"],
+// Netlify discovers function routes statically; keep this path literal.
+export const config={path:"/leaderboard-admin/christmas-review",method:["GET","POST"],
  rateLimit:{action:"rate_limit",aggregateBy:"ip",windowSize:60,windowLimit:40}};
