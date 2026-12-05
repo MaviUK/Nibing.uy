@@ -14,11 +14,11 @@ test("private compact image includes missed visit details below the original gri
  assert.notDeepEqual(detailed,renderYearReview({...card,skipVisits:[{label:"Black bin",date:"2026-02-09"}]},{detailedGrid:true}));
  assert.deepEqual(limited,renderYearReview({...card,skipVisits:[{label:"Black bin",date:"2026-02-09"}]},{summaryOnly:true,detailedGrid:true}));
 });
-test("bulk template links to authenticated details; only recipient-specific template includes private token",()=>{
+test("bulk template contains no click-through button; only recipient-specific template includes private token",()=>{
  const key="a".repeat(64),token="b".repeat(64);
  const bulk=renderBulkCampaignEmail(key),individual=renderPrivateCampaignEmail(token);
- assert.match(bulk,/customer-hq#christmas-review/);
- assert.match(bulk,/VIEW MISSED BIN DATES/);
+ assert.doesNotMatch(bulk,/customer-hq#christmas-review|VIEW MISSED BIN DATES/);
+ assert.match(bulk,/christmas-email-review\?campaign=a{64}&amp;ref=\[customerRef\]/);
  assert.doesNotMatch(bulk,/christmas-year-review\?token=/);
  assert.match(individual,/christmas-year-review\?token=b{64}/);
  assert.doesNotMatch(individual,/christmas-email-review\?campaign=/);
