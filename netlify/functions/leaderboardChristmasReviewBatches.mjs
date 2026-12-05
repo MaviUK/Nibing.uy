@@ -56,10 +56,10 @@ export default async function handler(request,context){
    return page("<p>Import your latest verified per-job backup first.</p>"+form(token),409);
   const plan=batches.planBatches(snapshot,schedules);
   if(action==="download"){
-   if(!plan.readyForCompleteReviews||plan.held.length>0)
-    return page(summary(plan)+"<p>Resolve missing schedules and held recipients before exporting full reviews.</p>"+form(token),409);
+   if(!plan.readyForCompleteReviews)
+    return page(summary(plan)+"<p>Resolve missing schedules for eligible recipients before exporting full reviews.</p>"+form(token),409);
    const result={version:1,asOf:plan.asOf,recipientCount:plan.recipients,
-    warning:"PRIVATE OWNER ONLY. Send each HTML block only to its listed references. No emails have been sent.",
+    heldForReview:plan.held,warning:"PRIVATE OWNER ONLY. Exclude all held references. Send each HTML block only to its listed references. No emails have been sent.",
     batches:plan.batches.map(b=>({id:b.id,refs:b.refs,reviewHtml:batches.renderReviewHtml(b.card)}))};
    return new Response(JSON.stringify(result,null,2),{headers:{...headers,
     "Content-Type":"application/json; charset=utf-8",
