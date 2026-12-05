@@ -10,7 +10,7 @@ const emit=(stage,percent)=>self.postMessage({type:"progress",stage,percent});
 function checkMagic(bytes){
  return MAGIC.every((v,i)=>bytes[i]===v);
 }
-function parseRow(text,state,scheduleOnly=false){
+function parseRow(text,state,scheduleOnly=false,scheduleState=null){
  let line=text.trim();
  if(!line||line==="["||line==="]")return;
  if(line.startsWith("["))line=line.slice(1).trim();
@@ -19,7 +19,10 @@ function parseRow(text,state,scheduleOnly=false){
  if(!line)return;
  const row=JSON.parse(line);
  if(scheduleOnly)acceptScheduleRecord(state,row);
- else acceptSqueegeeRecord(state,row);
+ else {
+  acceptSqueegeeRecord(state,row);
+  if(scheduleState)acceptScheduleRecord(scheduleState,row);
+ }
 }
 async function convert(file,previous,scheduleOnly=false){
  if(!file||!/\.(sqg|7z)$/i.test(file.name)||file.size<10000||
@@ -52,6 +55,8 @@ async function convert(file,previous,scheduleOnly=false){
   throw Error("The extracted Squeegee data exceeds the supported safety range.");
  emit("Checking customers, completed cleans and payments",30);
  const state=scheduleOnly?makeScheduleState():makeState();
+ // Parse both reduced summaries from the same archive in one pass.
+ const scheduleState=!scheduleOnly&&asOf.startsWith("2026-")?makeScheduleState():null;
  const handle=FS.open(pathname,"r"),block=new Uint8Array(512*1024);
  const decoder=new TextDecoder("utf-8",{fatal:true});
  let carry="",read=0,latest=0;
@@ -63,7 +68,7 @@ async function convert(file,previous,scheduleOnly=false){
    carry+=decoder.decode(block.subarray(0,count),{stream:true});
    let pos;
    while((pos=carry.indexOf("\n"))>=0) {
-    parseRow(carry.slice(0,pos),state,scheduleOnly);
+    parseRow(carry.slice(0,pos),state,scheduleOnly,scheduleState);
     carry=carry.slice(pos+1);
    }
    if(carry.length>10000000)
@@ -72,7 +77,7 @@ async function convert(file,previous,scheduleOnly=false){
    if(progress>=latest+3){latest=progress;emit("Recalculating paid bins and streaks",progress);}
   }
   carry+=decoder.decode();
-  if(carry.trim())parseRow(carry,state,scheduleOnly);
+  if(carry.trim())parseRow(carry,state,scheduleOnly,scheduleState);
  }finally{FS.close(handle);}
  if(read!==stat.size)
   throw Error("The archive finished early; no customer data was imported.");
@@ -86,7 +91,14 @@ async function convert(file,previous,scheduleOnly=false){
      outcome?.snapshot?.penaltySourceVersion!==PENALTY_SOURCE_VERSION||
     SCORE_VERSION!=="2026-11-streak-20-plus-1-per-job-per-paid-bin-v3")
    throw Error("The Squeegee scoring module is outdated. Reload the import page before retrying.");
- emit("Verified private per-job points ready to import",98);
+ if(scheduleState){
+  outcome.schedule=finishScheduleImport(scheduleState,asOf);
+  const known=new Set(outcome.snapshot.accounts.map(a=>a.id.toLowerCase()));
+  if(outcome.schedule.accounts.length!==known.size||
+     outcome.schedule.accounts.some(a=>!known.has(a.customerId)))
+    throw Error("Active subscription accounts do not match the imported customer history. No scores were replaced.");
+ }
+ emit("Verified private cleaning history and subscription summary ready",98);
  return outcome;
 }
 self.onmessage=async e=>{
