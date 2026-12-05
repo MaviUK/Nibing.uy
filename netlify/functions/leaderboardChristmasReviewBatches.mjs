@@ -16,7 +16,7 @@ function form(token){
  return '<form id="christmas-schedule-form" method="post" action="'+PATH+'" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+esc(token)+'">'+
  '<label>Current Squeegee backup (.sqg, processed privately on this device)<input type="file" id="christmas-backup" accept=".sqg"></label><label>Or use the prepared four-weekly schedule (JSON, same backup date)<input type="file" id="christmas-schedule-json" name="schedule" accept=".json,application/json"></label><p id="christmas-schedule-status" role="status" aria-live="polite"></p>'+
  '<label><input type="checkbox" name="verified" value="yes"> I have verified that this backup or schedule is current and complete.</label>'+
- '<p><button name="action" value="inspect">COUNT EXACT-REVIEW BATCHES</button></p>'+
+ '<label>Optional customer reference for individual preview<input type="text" name="reference" maxlength="30" autocomplete="off"></label><p><button name="action" value="preview">PREVIEW ONE CUSTOMER</button></p><p><button name="action" value="inspect">COUNT EXACT-REVIEW BATCHES</button></p>'+
  '<p><button name="action" value="download">DOWNLOAD PRIVATE BATCH PLAN</button></p></form>';
 }
 function summary(plan){
@@ -34,7 +34,7 @@ export default async function handler(request,context){
  if(!["GET","POST"].includes(request.method))return page("<p>Method not allowed.</p>",405);
  const token=csrf.tokenForOwnerSession(cookie,process.env);
  try{
-  let schedules=null,action="inspect";
+  let schedules=null,action="inspect",reference="";
   if(request.method==="POST"){
    const len=Number(request.headers.get("content-length")||0);
    if(!Number.isFinite(len)||len>2000000)return page("<p>File too large.</p>",413);
@@ -42,7 +42,8 @@ export default async function handler(request,context){
    if(!csrf.isAllowedOwnerUpload({cookie,token:formData.get("csrf"),env:process.env,headers:request.headers}))
     return page("<p>Invalid owner session.</p>",403);
    action=formData.get("action");
-   if(!["inspect","download"].includes(action))return page("<p>Invalid action.</p>",400);
+   reference=String(formData.get("reference")||"").trim();
+   if(!["inspect","download","preview"].includes(action))return page("<p>Invalid action.</p>",400);
    const file=formData.get("schedule");
    if(file&&typeof file.text==="function"&&file.size>0){
     if(file.size>1700000||formData.get("verified")!=="yes")
@@ -55,6 +56,14 @@ export default async function handler(request,context){
   if(!history.isBinSnapshot(snapshot))
    return page("<p>Import your latest verified per-job backup first.</p>"+form(token),409);
   const plan=batches.planBatches(snapshot,schedules);
+  if(action==="preview"){
+   if(!/^[A-Za-z0-9-]{1,30}$/.test(reference))
+    return page("<p>Enter a valid customer reference.</p>"+form(token),400);
+   const group=plan.batches.find(b=>b.refs.some(ref=>ref.toLowerCase()===reference.toLowerCase()));
+   if(!group)return page("<p>No eligible verified review for that reference.</p>"+form(token),404);
+   return page("<p>Private owner preview for "+esc(reference)+". No messages sent.</p>"+batches.renderReviewHtml(group.card)+
+    "<p>To verify active bins and detailed skip reasons, select the current backup when requesting a preview.</p>"+form(token));
+  }
   if(action==="download"){
    if(!plan.readyForCompleteReviews)
     return page(summary(plan)+"<p>Resolve missing schedules for eligible recipients before exporting full reviews.</p>"+form(token),409);
