@@ -13,6 +13,11 @@ import {canonicalLegacyRef} from "./lib/squeegeeActiveLeaderboardImport.js";
 import historicalBoards from "./lib/squeegeeActiveLeaderboardImport.js";
 import personalRanks from "./lib/squeegeePersonalLeaderboard.js";
 import merge from "./lib/arcadeCustomerMerge.js";
+import christmasReview from "./lib/christmasYearReview.js";
+import christmasPng from "./lib/christmasYearReviewPng.js";
+import christmasTokens from "./lib/christmasYearReviewTokens.js";
+import christmasSchedule from "./lib/christmasYearReviewScheduleStore.js";
+import binHistory from "./lib/squeegeePreviewBinHistory.js";
 
 const PREVIEW_ORIGIN="https://deploy-preview-77--nibinguy.netlify.app";
 const LIVE_ORIGIN="https://nibing.uy";
@@ -263,10 +268,24 @@ export default async function handler(request,context) {
   const ledger=authStore();
   try {
     if(request.method==="GET"){
-      const snapshot=await dataStore().get(auth.DATA_KEY,{type:"json",consistency:"strong"});
+      const view=new URL(request.url).searchParams.get("view");
+      const savedHistory=view==="christmas-review"?await dataStore().getWithMetadata(auth.DATA_KEY,{type:"json",consistency:"strong"}):null;
+      const snapshot=view==="christmas-review"?savedHistory?.data:await dataStore().get(auth.DATA_KEY,{type:"json",consistency:"strong"});
+      if(view==="christmas-review"&&!binHistory.isBinSnapshot(snapshot))return respond(404,{error:"review_unavailable"});
       if(!snapshot)return respond(200,{ready:false,authenticated:false,
         loginMethod:"email_code",requiresCustomerIdentityCheck:true});
       const session=await lookupVerifiedSession(request,ledger,Date.now(),snapshot,access.reader);
+      if(view==="christmas-review"){
+        // Only the verified signed-in account can see dated skips; never
+        // accept a customer reference from a query parameter for this view.
+        if(!session)return respond(401,{error:"sign_in_required"});
+        const saved=await christmasSchedule.loadSchedule(getStore({name:christmasSchedule.STORE,consistency:"strong"}),{snapshot,revision:savedHistory?.etag});
+        const match=saved?.accounts.find(a=>a.customerId===session.account.id.toLowerCase());
+        const subscriptions=match?.jobs.map(j=>({...j,customerId:session.account.id}))??null;
+        const card=christmasReview.buildYearReview(session.account,subscriptions,{asOf:snapshot.asOf,skipDetails:match?.skipDetails??null});
+        if(!christmasTokens.validReview(card))return respond(404,{error:"review_unavailable"});
+        return new Response(new Uint8Array(christmasPng.renderYearReview(card,{detailedGrid:true})),{status:200,headers:{...headers,"Content-Type":"image/png","Netlify-CDN-Cache-Control":"no-store"}});
+      }
       if(!session)return respond(200,{ready:true,authenticated:false,
         loginMethod:"email_code",sourceAsOf:snapshot.asOf});
       await attachMatchedWebsiteBooking(session);

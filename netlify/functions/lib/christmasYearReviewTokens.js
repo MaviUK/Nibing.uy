@@ -58,6 +58,6 @@ async function serveReview({method,token,store,now=Date.now()}){
  if(method!=="GET"&&method!=="HEAD")return {statusCode:405,headers:{Allow:"GET, HEAD"},body:""};
  const card=await readReview({token,store,now});
  return {statusCode:200,headers,isBase64Encoded:true,
-  body:method==="HEAD"?"":renderYearReview(card).toString("base64")};
+  body:method==="HEAD"?"":renderYearReview(card,{detailedGrid:true}).toString("base64")};
 }
 module.exports={STORE,EXPIRES,validReview,prepareReview,readReview,serveReview};

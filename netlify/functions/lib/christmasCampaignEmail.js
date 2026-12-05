@@ -12,7 +12,12 @@ function renderCampaignEmail(card){
 }
 function renderBulkCampaignEmail(key){
  if(typeof key!=="string"||!/^[a-f0-9]{64}$/.test(key))throw Error("campaign_key_required");
- const html='<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0"><tr><td bgcolor="#101331" style="background-color:#101331;padding:0"><img src="https://nibing.uy/api/christmas-email-review?campaign='+key+'&amp;ref=[customerRef]" width="618" alt="Your NI Bin Guy 2026 Year in Review" style="display:block;width:100%;max-width:618px;height:auto;border:0;"></td></tr><tr><td style="padding:10px 6px;text-align:center;color:#a9c3de;font:12px/18px Arial,sans-serif;">Based on the verified backup used to prepare this Christmas mailing. See <a href="https://nibing.uy/customer-hq" style="color:#a9c3de;font-weight:bold">Customer HQ</a> for your private cleaning history.</td></tr></table>';
+ const html='<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0"><tr><td bgcolor="#101331" style="background-color:#101331;padding:0"><img src="https://nibing.uy/api/christmas-email-review?campaign='+key+'&amp;ref=[customerRef]" width="618" alt="Your NI Bin Guy 2026 Year in Review" style="display:block;width:100%;max-width:618px;height:auto;border:0;"></td></tr><tr><td style="padding:10px 6px;text-align:center;color:#a9c3de;font:12px/18px Arial,sans-serif;">Based on the verified backup used to prepare this Christmas mailing. <br><a href="https://nibing.uy/customer-hq#christmas-review" style="display:inline-block;margin-top:8px;padding:12px 16px;background:#ffcf4a;color:#101331;border:2px solid #101331;text-decoration:none;font-weight:bold;">VIEW MISSED BIN DATES</a><br>Sign in to see your full private review, including the bin and date of each recorded skipped visit.</td></tr></table>';
  return TEMPLATE.replace("<!-- NI_BIN_GUY_YEAR_REVIEW -->",html);
 }
-module.exports={renderCampaignEmail,renderBulkCampaignEmail};
+function renderPrivateCampaignEmail(token){
+ if(typeof token!=="string"||!/^[a-f0-9]{64}$/.test(token))throw Error("private_review_token_required");
+ const html='<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0"><tr><td bgcolor="#101331" style="background-color:#101331;padding:0"><img src="https://nibing.uy/api/christmas-year-review?token='+token+'" width="618" alt="Your private NI Bin Guy 2026 Year in Review, including missed bins and dates" style="display:block;width:100%;max-width:618px;height:auto;border:0;"></td></tr></table>';
+ return TEMPLATE.replace("<!-- NI_BIN_GUY_YEAR_REVIEW -->",html);
+}
+module.exports={renderCampaignEmail,renderBulkCampaignEmail,renderPrivateCampaignEmail};
