@@ -1,11 +1,11 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {renderCampaignEmail}=require("../netlify/functions/lib/christmasCampaignEmail.js");
-const card={version:1,asOf:"2026-12-05",cleans:37,skips:1,best:13,activeBins:2,activeJobs:2,rows:[{label:"Black",display:"Black",quantity:1,streak:13},{label:"Brown",display:"Brown",quantity:1,streak:8}],perfect:false,badge:"CLEAN MACHINE",skipVisits:[{label:"Brown",date:"2026-03-16"}]};
+const card={version:1,asOf:"2026-12-05",cleans:37,skips:1,best:13,activeBins:2,activeJobs:2,rows:[{label:"Black",display:"Black",quantity:1,streak:13},{label:"Brown",display:"Brown",quantity:1,streak:8}],perfect:false,badge:"CLEAN MACHINE",skipVisits:[{label:"Brown bin",date:"2026-03-16"}]};
 test("complete Christmas email includes real review values and original artwork, not sample data or private image URL",()=>{
  const html=renderCampaignEmail(card);
  assert.match(html,/>37<\/div>/);
- assert.match(html,/Brown &mdash; 16 March 2026/);
+ assert.match(html,/Brown bin &mdash; 16 Mar 2026/);
  assert.match(html,/13 cleans/);
  assert.match(html,/8 cleans/);
  assert.match(html,/https:\/\/nibing\.uy\/ni-bin-guy-christmas-2026-scene-hd\.png/);
