@@ -48,14 +48,15 @@ function chunk(type, data) {
 const NAVY=[16,19,49], PANEL=[32,40,76], GOLD=[255,207,74],
  WHITE=[255,255,255], MINT=[134,228,172], ICE=[178,211,244], RED=[169,47,69];
 const COLORS={Black:[85,85,85],Brown:[153,100,70],Blue:[48,123,216],Green:[40,134,74]};
-function renderYearReview(card,{summaryOnly=false}={}){
+function renderYearReview(card,{summaryOnly=false,detailedGrid=false}={}){
+ const gridMode=summaryOnly||detailedGrid;
  const rows=card?.rows||[];
  if(rows.length>50)throw Error("review_too_many_rows_for_email");
  // Bound image memory for exceptional histories; the HTML review lists all visits.
  const visits=!summaryOnly&&card?.skips>0?(card.skipVisits?.length?card.skipVisits.slice(0,100).map(v=>v.label+" - "+formatVisitDate(v.date)):["Bin and date details not verified"]):[];
  if(!summaryOnly&&card?.skipVisits?.length>100)visits.push((card.skipVisits.length-100)+" MORE RECORDED VISITS");
  const reasonHeight=visits.length?68+visits.length*43:0;
- const W=1080, H=card?(summaryOnly?622:752)+Math.max(1,rows.length)*124+reasonHeight:164;
+ const W=1080, H=card?(gridMode?622:752)+Math.max(1,rows.length)*124+reasonHeight:164;
   const raw = Buffer.alloc(H * (W * 3 + 1));
   const stride = W * 3 + 1;
   function rect(x, y, w, h, color) {
@@ -96,7 +97,7 @@ function renderYearReview(card,{summaryOnly=false}={}){
    text(label,y+10,5,ICE);
    text(value,y+53,6,GOLD);
   }
-  if(summaryOnly){
+  if(gridMode){
    const tile=(x,y,labelA,labelB,value)=>{
     const width=506,center=x+width/2;
     rect(x,y,width,150,PANEL);
@@ -108,6 +109,11 @@ function renderYearReview(card,{summaryOnly=false}={}){
    tile(549,101,"RECORDED SKIPPED","VISITS",card.skips);
    tile(25,267,"BEST STREAK","IN 2026",card.best);
    tile(549,267,"ACTIVE FOUR-WEEKLY","BINS",card.activeBins===null?"NOT VERIFIED":card.activeBins);
+   if(visits.length){
+    rect(25,435,W-50,reasonHeight-14,PANEL);
+    text("MISSED BIN CLEANS IN 2026",446,5,ICE);
+    visits.forEach((visit,i)=>text(visit,490+i*43,5,WHITE));
+   }
   }else{
   stat("BIN CLEANS COMPLETED",card.cleans,101);
   stat("RECORDED SKIPPED VISITS",card.skips,217);
@@ -119,7 +125,7 @@ function renderYearReview(card,{summaryOnly=false}={}){
   stat("BEST STREAK IN 2026",card.best+" CLEANS",333+reasonHeight);
   stat("ACTIVE FOUR-WEEKLY BINS",card.activeBins===null?"NOT VERIFIED":card.activeBins,449+reasonHeight);
   }
-  const offset=summaryOnly?-130:0;
+  const offset=gridMode?-130:0;
   text("CURRENT STREAKS BY BIN",574+reasonHeight+offset,6,WHITE);
   if(!rows.length){
    rect(25,635+reasonHeight+offset,W-50,105,PANEL);

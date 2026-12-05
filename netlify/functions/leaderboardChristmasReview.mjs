@@ -10,6 +10,7 @@ import history from "./lib/squeegeePreviewBinHistory.js";
 import review from "./lib/christmasYearReview.js";
 import png from "./lib/christmasYearReviewPng.js";
 import tokens from "./lib/christmasYearReviewTokens.js";
+import campaign from "./lib/christmasCampaignEmail.js";
 import scheduleCache from "./lib/christmasYearReviewScheduleStore.js";
 
 const PATH="/leaderboard-admin/christmas-review";
@@ -79,7 +80,7 @@ export default async function handler(request,context){
   const args={account,subscriptions,asOf:snapshot.asOf,skipDetails};
   const card=review.buildYearReview(account,subscriptions,args);
   if(!tokens.validReview(card))return page("<p>Review unavailable. Refresh the backup or verify the schedule.</p>"+form(token,ref),409);
-  const image='<img alt="Private 2026 Year in Review preview" src="data:image/png;base64,'+png.renderYearReview(card).toString("base64")+'">';
+  const image='<img alt="Private 2026 Year in Review preview" src="data:image/png;base64,'+png.renderYearReview(card,{detailedGrid:true}).toString("base64")+'">';
   let result="";
   if(b.get("action")==="issue"){
    if(b.get("recipient")!=="yes"||!hq.accountForEmail(snapshot,account.email)||hq.accountForEmail(snapshot,account.email).id!==account.id)
@@ -88,7 +89,7 @@ export default async function handler(request,context){
    const prepared=await tokens.prepareReview({...args,store});
    const src=ORIGIN+"/api/christmas-year-review?token="+prepared.token;
    const html='<img src="'+src+'" alt="Your NI Bin Guy 2026 Year in Review" width="618" style="display:block;width:100%;max-width:618px;height:auto;border:0;">';
-   result='<p>Private image prepared for this recipient only. Do not paste this specific token into a bulk template.</p><label>Individual email HTML<textarea readonly>'+esc(html)+'</textarea></label><p class="note">The image link is a bearer credential and expires 1 February 2027. No email was sent.</p>';
+   result='<p>Private image prepared for this recipient only. Do not paste this specific token into a bulk template.</p><label>Individual email HTML<textarea readonly>'+esc(html)+'</textarea></label><label>Complete Christmas email HTML for this recipient only<textarea readonly rows="12">'+esc(campaign.renderPrivateCampaignEmail(prepared.token))+'</textarea></label><p class="note">The image link is a bearer credential and expires 1 February 2027. No email was sent.</p>';
   }else if(b.get("action")!=="preview")return page("<p>Invalid action.</p>",400);
   return page('<p>Private owner preview: '+esc(account.ref)+' &middot; recorded through '+esc(snapshot.asOf)+'</p>'+image+result+form(token,ref));
  }catch{return page("<p>Could not verify the review or schedule. No email was sent.</p>"+form(token),400);}

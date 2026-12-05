@@ -78,6 +78,21 @@ function Score({label,value,sub,highlight=false}){
     <span>{label}</span><strong>{value}</strong>{sub&&<small>{sub}</small>}
   </div>;
 }
+function PrivateChristmasReview(){
+  const [unavailable,setUnavailable]=useState(false);
+  useEffect(()=>{
+    if(window.location.hash==="#christmas-review"){
+      document.getElementById("christmas-review")?.scrollIntoView({block:"start"});
+    }
+  },[]);
+  return <div id="christmas-review" style={{scrollMarginTop:"80px"}}>
+    <GamePanel label="YOUR 2026 YEAR IN REVIEW">
+      <p className="hq-small">Your full private review from the latest verified backup, including the bin and date of recorded missed visits. Figures may differ from the earlier Christmas mailing if the backup has since been updated.</p>
+      {unavailable?<p role="status">Your private review is unavailable at the moment. Please try again after the next verified backup update.</p>:
+        <img src={API+"?view=christmas-review"} alt="Your 2026 Year in Review, with completed cleans, missed bin dates and current streaks" style={{display:"block",width:"100%",maxWidth:"720px",height:"auto",margin:"0 auto"}} onError={()=>setUnavailable(true)}/>}
+    </GamePanel>
+  </div>;
+}
 export default function CustomerHQ({embedded=false}){
   const [loading,setLoading]=useState(true);
   const [ready,setReady]=useState(false);
@@ -336,6 +351,7 @@ export default function CustomerHQ({embedded=false}){
             </div>
             <span className="hq-profile-icon" aria-hidden="true">★</span>
           </section>
+          {!embedded&&<PrivateChristmasReview key={account.customerReference}/>}
           <div className="hq-stats">
             <Score label="TOTAL REWARDS" value={number(account.points)+" XP"}
               highlight sub="Paid cleans + website XP minus overdue deductions"/>
