@@ -15,8 +15,8 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const page=(body,status=200)=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Christmas batch planner</title><style>body{background:#101331;color:white;font:16px/1.6 system-ui,sans-serif;max-width:850px;margin:24px auto;padding:16px}h1,a{color:#ffcf4a}label{display:block;margin:12px 0}textarea{width:100%;box-sizing:border-box;min-height:130px}button{background:#ffcf4a;color:#101331;font-weight:900;padding:12px;border:0;cursor:pointer}section{background:#20284c;padding:16px;margin:16px 0}code{overflow-wrap:anywhere}</style><main><p><a href="/leaderboard-admin/christmas-review">Individual preview</a> &middot; <a href="/leaderboard-admin">Owner dashboard</a></p><h1>2026 Christmas batch planner</h1>'+body+'</main><script type="module" src="/christmas-sqg-batch-upload.mjs"></script></html>',{status,headers});
 function form(token){
  return '<form id="christmas-schedule-form" method="post" action="'+PATH+'" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+esc(token)+'">'+
- '<label>Current Squeegee backup (.sqg, processed privately on this device)<input type="file" id="christmas-backup" accept=".sqg"></label><label>Or use the prepared four-weekly schedule (JSON, same backup date)<input type="file" id="christmas-schedule-json" name="schedule" accept=".json,application/json"></label><p id="christmas-schedule-status" role="status" aria-live="polite"></p>'+
- '<label><input type="checkbox" name="verified" value="yes"> I confirm this is the current complete backup or schedule, and authorise saving its reduced subscription summary privately for subsequent previews.</label>'+
+ '<details><summary>Optional schedule repair (normally not needed)</summary><label>Current Squeegee backup (.sqg, processed privately on this device)<input type="file" id="christmas-backup" accept=".sqg"></label><label>Or use the prepared four-weekly schedule (JSON, same backup date)<input type="file" id="christmas-schedule-json" name="schedule" accept=".json,application/json"></label><p id="christmas-schedule-status" role="status" aria-live="polite"></p>'+
+ '<label><input type="checkbox" name="verified" value="yes"> I confirm this is the current complete backup or schedule, and authorise saving its reduced subscription summary privately for subsequent previews.</label></details>'+
  '<label>Optional customer reference for individual preview<input type="text" name="reference" maxlength="30" autocomplete="off"></label><p><button name="action" value="preview">PREVIEW ONE CUSTOMER</button></p><p><button name="action" value="inspect">COUNT EXACT-REVIEW BATCHES</button></p>'+
  '<p><button name="action" value="download">DOWNLOAD PRIVATE BATCH PLAN</button></p></form>';
 }
@@ -69,8 +69,8 @@ export default async function handler(request,context){
    schedules=await scheduleCache.loadSchedule(privateStore,{snapshot,revision});
   }
   const scheduleStatus=schedules?
-   '<section><strong>Verified schedule saved</strong><p>Backup: '+esc(snapshot.asOf)+'. Select a customer reference without uploading the backup again. A new leaderboard import requires a new matching schedule.</p></section>':
-   '<section><strong>Current subscriptions not yet saved</strong><p>Upload the same complete Squeegee backup as your imported history ('+esc(snapshot.asOf)+') once, tick the confirmation box, and request a preview or batch count. The verified four-weekly bins and streaks will then be retained for subsequent previews.</p></section>';
+   '<section><strong>Verified schedule saved</strong><p>Backup: '+esc(snapshot.asOf)+'. Select a customer reference without uploading again. The normal Update Leaderboard upload now refreshes this schedule automatically.</p></section>':
+   '<section><strong>Current subscriptions not yet saved</strong><p>Use <a href="/leaderboard-admin/upload">Update Leaderboard</a> with your latest complete Squeegee backup. It now updates the Year in Review automatically. Alternatively, use the optional schedule repair below with the backup matching '+esc(snapshot.asOf)+'.</p></section>';
   const plan=batches.planBatches(snapshot,schedules);
   if(action==="preview"){
    if(!/^[A-Za-z0-9-]{1,30}$/.test(reference))
