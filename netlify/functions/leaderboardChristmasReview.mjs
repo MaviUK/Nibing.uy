@@ -10,6 +10,7 @@ import history from "./lib/squeegeePreviewBinHistory.js";
 import review from "./lib/christmasYearReview.js";
 import png from "./lib/christmasYearReviewPng.js";
 import tokens from "./lib/christmasYearReviewTokens.js";
+import scheduleCache from "./lib/christmasYearReviewScheduleStore.js";
 
 const PATH="/leaderboard-admin/christmas-review";
 const ORIGIN="https://nibing.uy";
@@ -23,8 +24,8 @@ function form(token,ref=""){
  return '<p>Prepare an individual Christmas email card using the latest verified private history. No emails are sent.</p><p><a href="/leaderboard-admin/christmas-review/batches">Check manual batch feasibility</a></p>'+
   '<form method="post" action="'+PATH+'"><input type="hidden" name="csrf" value="'+esc(token)+'">'+
   '<label>Customer reference<input name="ref" required maxlength="30" value="'+esc(ref)+'"></label>'+
-  '<label>Verified current four-weekly job list (JSON; optional for annual totals only)<textarea name="schedule" placeholder=\'[{"jobId":"verified job UUID","label":"Black","quantity":1}]\'></textarea></label>'+
-  '<p class="note">Enter the complete list of this customer’s active four-weekly bin jobs, verified from the current Squeegee schedule. Empty input means current subscriptions are unknown; [] means verified none. Do not infer them from cleaning history.</p>'+
+  '<label>Optional verified job-list override (normally leave blank)<textarea name="schedule" placeholder=\'[{"jobId":"verified job UUID","label":"Black","quantity":1}]\'></textarea></label>'+
+  '<p class="note">The normal Update Leaderboard upload supplies the saved current schedule automatically. Only enter a manual override if the complete current list has been independently verified. [] means verified none.</p>'+
   '<label><input type="checkbox" name="verified" value="yes"> I have verified the complete active schedule for this customer (required if entered).</label>'+
   '<p><button name="action" value="preview">PREVIEW REVIEW</button></p>'+
   '<label><input type="checkbox" name="recipient" value="yes"> I have verified the intended email recipient and am authorising creation of an individual private image link.</label>'+
@@ -63,12 +64,19 @@ export default async function handler(request,context){
    return page("<p>Invalid owner session. Reload the page.</p>",403);
   const ref=b.get("ref")||"";
   if(!/^[A-Za-z0-9-]{1,30}$/.test(ref))return page("<p>Invalid reference.</p>"+form(token),400);
-  const snapshot=await getStore({name:hq.DATA_STORE,consistency:"strong"}).get(hq.DATA_KEY,{type:"json",consistency:"strong"});
+  const savedHistory=await getStore({name:hq.DATA_STORE,consistency:"strong"}).getWithMetadata(hq.DATA_KEY,{type:"json",consistency:"strong"});
+  const snapshot=savedHistory?.data;
   if(!history.isBinSnapshot(snapshot))return page("<p>Import a verified per-job backup first.</p>"+form(token),409);
   const accounts=snapshot.accounts.filter(a=>String(a.ref).toLowerCase()===ref.toLowerCase());
   if(accounts.length!==1)return page("<p>No uniquely matching account in the imported history.</p>"+form(token),404);
-  const account=accounts[0],subscriptions=scheduleFor(b.get("schedule"),account,b.get("verified")==="yes");
-  const args={account,subscriptions,asOf:snapshot.asOf};
+  const account=accounts[0];
+  let subscriptions=scheduleFor(b.get("schedule"),account,b.get("verified")==="yes"),skipDetails=null;
+  if(subscriptions===null){
+   const savedSchedule=await scheduleCache.loadSchedule(getStore({name:scheduleCache.STORE,consistency:"strong"}),{snapshot,revision:savedHistory?.etag});
+   const match=savedSchedule?.accounts.find(a=>a.customerId===account.id.toLowerCase());
+   if(match){subscriptions=match.jobs.map(j=>({...j,customerId:account.id}));skipDetails=match.skipDetails??null;}
+  }
+  const args={account,subscriptions,asOf:snapshot.asOf,skipDetails};
   const card=review.buildYearReview(account,subscriptions,args);
   if(!tokens.validReview(card))return page("<p>Review unavailable. Refresh the backup or verify the schedule.</p>"+form(token,ref),409);
   const image='<img alt="Private 2026 Year in Review preview" src="data:image/png;base64,'+png.renderYearReview(card).toString("base64")+'">';
