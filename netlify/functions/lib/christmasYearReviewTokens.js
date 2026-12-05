@@ -1,6 +1,7 @@
 "use strict";
 const {randomBytes,createHash}=require("node:crypto");
-const {buildYearReview,SKIP_KEYS}=require("./christmasYearReview.js");
+const {buildYearReview,SKIP_KEYS,SKIP_VISIT_LABEL}=require("./christmasYearReview.js");
+const {validDate}=require("./squeegeeCleaningStreak.js");
 const {renderYearReview}=require("./christmasYearReviewPng.js");
 const STORE="n64-christmas-2026-year-review-private";
 const EXPIRES=Date.parse("2027-02-01T00:00:00Z");
@@ -15,12 +16,18 @@ function validReview(r){
     !(r.activeJobs===null||count(r.activeJobs))||
     !Array.isArray(r.rows)||r.rows.length>50||
     typeof r.perfect!=="boolean"||
-    !["PERFECT STREAK","CLEAN MACHINE","STREAK STARTER","THANK YOU"].includes(r.badge))return false;
+    !["PERFECT CURRENT STREAK","PERFECT STREAK","CLEAN MACHINE","STREAK STARTER","THANK YOU"].includes(r.badge))return false;
  if(r.skipBreakdown!=null){
   const b=r.skipBreakdown;
   if(typeof b!=="object"||Array.isArray(b)||Object.keys(b).length!==SKIP_KEYS.length||
      !SKIP_KEYS.every(k=>count(b[k]))||SKIP_KEYS.reduce((n,k)=>n+b[k],0)!==r.skips)return false;
  }
+ // Older tokens without visit details remain valid; newly prepared cards
+ // must contain one validated, identity-free row per recorded skip.
+ if(r.skipVisits!=null&&(!Array.isArray(r.skipVisits)||r.skipVisits.length!==r.skips||
+    r.skipVisits.length>2500||!r.skipVisits.every(v=>v&&
+     Object.keys(v).length===2&&typeof v.label==="string"&&SKIP_VISIT_LABEL.test(v.label)&&
+     validDate(v.date)&&v.date.startsWith("2026-")&&v.date<=r.asOf)))return false;
  return r.rows.every(row=>row&&LABEL.test(row.label)&&
   typeof row.display==="string"&&/^[A-Za-z0-9 +()]{1,90}$/.test(row.display)&&
   (row.streak===null||count(row.streak))&&
