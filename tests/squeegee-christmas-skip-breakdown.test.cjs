@@ -11,7 +11,7 @@ const account={id:customerId,ref:"CUS1",email:"fixture@example.invalid",jobs:[{i
  {j:0,date:"2026-11-07",event:"recorded_skip",quantity:0},
  {j:0,date:asOf,event:"paid_completed_clean",quantity:1}]};
 const jobs=[{customerId,jobId,label:"Black",quantity:1,active:true,intervalDays:28}];
-const details=[{jobId,date:"2026-10-10",category:"not_empty"},{jobId,date:"2026-11-07",category:"other"}];
+const details=[{jobId,date:"2026-10-10",category:"not_empty",label:"Black",quantity:1},{jobId,date:"2026-11-07",category:"other",label:"Black",quantity:1}];
 test("known skip reasons are extracted without retaining arbitrary personal notes",async()=>{
  const {skipCategory,makeScheduleState,acceptScheduleRecord,finishScheduleImport}=await import("../public/christmas-sqg-schedule.mjs");
  assert.equal(skipCategory("Not Empty"),"not_empty");
@@ -36,12 +36,35 @@ test("reasons must match every recorded skip; never infer missing or conflicting
  assert.equal(buildYearReview(account,jobs,{asOf,now,skipDetails:details.slice(0,1)}).skipBreakdown,null);
  assert.equal(buildYearReview(account,jobs,{asOf,now,skipDetails:[...details,details[0]]}).skipBreakdown,null);
  assert.equal(buildYearReview(account,jobs,{asOf,now,skipDetails:[{...details[0],category:"personal note"},details[1]]}).skipBreakdown,null);
- assert.ok(renderYearReview(r).readUInt32BE(20)>renderYearReview({...r,skipBreakdown:null}).readUInt32BE(20));
+ assert.deepEqual(r.skipVisits,[{label:"Black bin",date:"2026-10-10"},{label:"Black bin",date:"2026-11-07"}]);
+ assert.ok(renderYearReview(r).readUInt32BE(20)>renderYearReview({...r,skips:0,skipVisits:[]}).readUInt32BE(20));
+ assert.ok(!validReview({...r,skipVisits:[{label:"Private note",date:asOf},r.skipVisits[1]]}));
 });
-test("private batch cards display reason categories and not private source identifiers",()=>{
+test("private batch cards display dated bin visits, not reasons or private source identifiers",()=>{
  const plan=planBatches({version:1,asOf,accounts:[account]},{version:1,asOf,accounts:[{customerId,complete:true,jobs,skipDetails:details}]},{now});
  const html=renderReviewHtml(plan.batches[0].card);
- assert.match(html,/Bin not empty: 1/);
- assert.match(html,/Other \/ unspecified: 1/);
+ assert.match(html,/Skipped visits this year/);
+ assert.match(html,/Black bin &mdash; 10 Oct 2026/);
+ assert.match(html,/Black bin &mdash; 07 Nov 2026/);
+ assert.doesNotMatch(html,/Recorded reasons|Bin not empty: 1|Other \/ unspecified/);
  assert.doesNotMatch(html,/fixture@example.invalid|CUS1|12345678/);
+});
+test("skipped occurrence services preserve historical bin colours and grouped visits",async()=>{
+ const {makeScheduleState,acceptScheduleRecord,finishScheduleImport}=await import("../public/christmas-sqg-schedule.mjs");
+ const state=makeScheduleState();
+ const skip=(date,services)=>({resourceType:"joboccurrences",status:2,customerId,jobId,isoDueDate:date,services});
+ acceptScheduleRecord(state,skip("2026-10-10",[{description:"Brown bin",quantity:1}]));
+ acceptScheduleRecord(state,skip("2026-11-07",[{description:"Black bin",quantity:2}]));
+ acceptScheduleRecord(state,{resourceType:"customers",state:"active",_id:customerId,jobs:{}});
+ const skipDetails=finishScheduleImport(state,asOf).accounts[0].skipDetails;
+ assert.equal(skipDetails[0].label,"Brown");assert.equal(skipDetails[1].quantity,2);
+ const r=buildYearReview(account,jobs,{asOf,now,skipDetails});
+ assert.deepEqual(r.skipVisits,[{label:"Brown bin",date:"2026-10-10"},{label:"Black bins (shared job)",date:"2026-11-07"}]);
+ assert.ok(validReview(r));
+ const conflicting=buildYearReview(account,jobs,{asOf,now,skipDetails:[...skipDetails,skipDetails[0]]});
+ assert.equal(conflicting.skipVisits[0].label,"Bin not verified");
+ const legacy=buildYearReview(account,jobs,{asOf,now});
+ assert.equal(legacy.skipVisits[0].label,"Black bin job");
+ const html=renderReviewHtml({...r,skips:0,skipVisits:[]});
+ assert.doesNotMatch(html,/Skipped visits this year/);
 });
