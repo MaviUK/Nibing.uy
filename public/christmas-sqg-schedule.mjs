@@ -29,11 +29,39 @@ function binServices(services){
  return {label:[...names].join(" + "),quantity};
 }
 export function makeScheduleState(){
- return {accounts:new Map(),jobIds:new Set(),records:0};
+ return {accounts:new Map(),jobIds:new Set(),skips:new Map(),records:0};
+}
+// Map only known, non-sensitive Squeegee labels. Arbitrary notes, including
+// personal circumstances, must never leave the owner's device.
+export function skipCategory(reason){
+ const value=typeof reason==="string"?reason.toLowerCase().trim().replace(/['’]/g,"").replace(/\s+/g," "):"";
+ if(["not empty","visited but bin wasnt empty","visited but bins were not empty"].includes(value))return "not_empty";
+ if(value==="not out")return "not_out";
+ if(["bin wasnt empty/out","brown bin wasnt empty/out"].includes(value))return "empty_or_out";
+ if(value==="visited but bin wasnt accessible")return "access";
+ if(["holiday","customer on holiday"].includes(value))return "holiday";
+ if(value==="storm")return "weather";
+ if(value==="customer (not this week)")return "requested";
+ return "other";
+}
+function acceptSkippedVisit(state,row){
+ if(row._deleted||row.status!==2)return;
+ const date=String(row.isoDueDate||row.isoCompletedDate||"").slice(0,10);
+ if(!validDay(date)||!date.startsWith("2026-"))return;
+ const customerId=String(row.customerId||"").toLowerCase();
+ const jobId=String(row.jobId||row.job?._id||row.job?.id||"").toLowerCase();
+ if(!UUID.test(customerId)||!UUID.test(jobId))return;
+ let skips=state.skips.get(customerId);
+ if(!skips){skips=new Map();state.skips.set(customerId,skips);}
+ const key=jobId+":"+date,category=skipCategory(row.skipReason);
+ const previous=skips.get(key);
+ // A contradictory reason is not evidence for any specific category.
+ skips.set(key,{jobId,date,category:previous&&previous.category!==category?"other":category});
 }
 export function acceptScheduleRecord(state,row){
  if(!row||typeof row!=="object")throw Error("invalid_backup_record");
  state.records++;
+ if(row.resourceType==="joboccurrences"){acceptSkippedVisit(state,row);return;}
  if(row.resourceType!=="customers"||row._deleted||row.state!=="active")return;
  const id=String(row._id||"").toLowerCase();
  if(!UUID.test(id)||state.accounts.has(id))throw Error("duplicate_or_invalid_active_customer");
@@ -58,6 +86,6 @@ export function acceptScheduleRecord(state,row){
 export function finishScheduleImport(state,asOf){
  if(!validDay(asOf)||state.records<1||state.accounts.size<1||state.accounts.size>5000)
    throw Error("incomplete_current_schedule_source");
- const accounts=[...state.accounts.values()].sort((a,b)=>a.customerId.localeCompare(b.customerId));
+ const accounts=[...state.accounts.values()].sort((a,b)=>a.customerId.localeCompare(b.customerId)).map(a=>({...a,skipDetails:[...(state.skips.get(a.customerId)?.values()||[])].filter(s=>s.date<=asOf).sort((x,y)=>x.date.localeCompare(y.date)||x.jobId.localeCompare(y.jobId))}));
  return {version:1,asOf,accounts};
 }
