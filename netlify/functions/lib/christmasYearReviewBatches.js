@@ -84,18 +84,17 @@ function planBatches(snapshot,scheduleExport=null,{now=Date.now()}={}){
 // Identical stats can be inlined instead of relying on external images.
 // No names, addresses, email addresses, refs or customer links in the block.
 function renderReviewHtml(card){
- const cell=(label,value)=>'<tr><td align="center" style="padding:11px 8px;border:3px solid #101331;background:#20284c;color:#b2d3f4;font:700 13px Arial,sans-serif">'+esc(label)+'<div style="margin:6px 0 2px;font:900 28px Arial,sans-serif;color:#ffcf4a">'+esc(value)+'</div></td></tr>';
- const rows=card.rows.map(r=>'<tr><td style="padding:12px;background:#20284c;border:3px solid #101331;color:#fff;font:700 16px Arial,sans-serif">'+esc(r.display)+'<span style="float:right;color:#ffcf4a">'+esc(r.streak===null?"Not verified":r.streak+" cleans")+'</span></td></tr>').join("");
- const visits=card.skips>0?'<tr><td style="padding:12px 16px;background:#20284c;color:#b2d3f4;font:14px/1.6 Arial,sans-serif"><strong>Skipped visits this year</strong><br>'+((card.skipVisits||[]).length?card.skipVisits.map(v=>esc(v.label)+' &mdash; '+esc(formatVisitDate(v.date))).join('<br>'):'Bin and date details not verified')+'</td></tr>':"";
- return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0;border:3px solid #101331;background:#101331">'+
- '<tr><td align="center" style="padding:15px 8px;background:#ffcf4a;color:#101331;font:900 20px Arial,sans-serif">YOUR 2026 YEAR IN REVIEW</td></tr>'+
- cell("BIN CLEANS COMPLETED",card.cleans)+cell("RECORDED SKIPPED VISITS",card.skips)+visits+cell("BEST STREAK IN 2026",card.best+" cleans")+
- cell("ACTIVE FOUR-WEEKLY BINS",card.activeBins===null?"Not verified":card.activeBins)+
- '<tr><td align="center" style="padding:14px;color:#fff;font:900 16px Arial,sans-serif">CURRENT STREAKS BY BIN</td></tr>'+
- (rows||'<tr><td align="center" style="padding:15px;color:#b2d3f4;font:14px Arial,sans-serif">'+
- (card.activeJobs===null?"Current subscriptions not verified":"No active four-weekly jobs")+'</td></tr>')+
- '<tr><td align="center" style="padding:16px 9px;background:#176344;color:#ffcf4a;font:900 20px Arial,sans-serif">'+esc(card.perfect?"PERFECT CURRENT STREAK":card.badge)+'</td></tr>'+
- '<tr><td align="center" style="padding:13px;color:#fff;font:14px Arial,sans-serif">KEEP IT GOING IN 2027!<div style="font-size:11px;margin-top:8px;color:#b2d3f4">Verified records through '+esc(card.asOf)+'</div></td></tr></table>';
+ const cell=(label,value,unit="")=>'<td width="50%" align="center" bgcolor="#20284c" style="padding:16px 7px;background-color:#20284c;border:3px solid #101331;color:#b2d3f4;font:700 12px/17px Arial,sans-serif">'+esc(label)+'<div style="font:900 34px/42px Arial,sans-serif;color:#ffcf4a">'+esc(value)+'</div>'+esc(unit)+'</td>';
+ const stripes={Black:"#8290a0",Brown:"#ba895c",Blue:"#5a9cec",Green:"#55bb80"};
+ const rows=card.rows.map(r=>'<tr><td width="8" bgcolor="'+(stripes[r.label]||"#a9c3de")+'"></td><td bgcolor="#20284c" style="padding:13px;color:#fff;font:700 16px Arial,sans-serif">'+esc(r.display)+'</td><td align="right" bgcolor="#20284c" style="padding:13px;color:#ffcf4a;font:700 16px Arial,sans-serif">'+esc(r.streak===null?"Not verified":r.streak+" cleans")+'</td></tr><tr><td colspan="3" height="4" style="font-size:0;line-height:0">&nbsp;</td></tr>').join("");
+ const visits=card.skips>0?'<tr><td style="padding:13px 15px;background-color:#20284c;color:#dceaff;font:14px/21px Arial,sans-serif"><strong style="color:#fff">Skipped visits this year</strong><br>'+((card.skipVisits||[]).length?card.skipVisits.map(v=>esc(v.label)+' &mdash; '+esc(formatVisitDate(v.date))).join('<br>'):'Bin and date details not verified')+'</td></tr>':"";
+ return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#101331" style="margin:20px 0;background-color:#101331;border:3px solid #101331">'+
+ '<tr><td align="center" bgcolor="#ffcf4a" style="padding:15px 8px;background-color:#ffcf4a;color:#101331;font:900 20px/25px Arial,sans-serif">YOUR 2026 YEAR IN REVIEW</td></tr>'+
+ '<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed"><tr>'+cell("BIN CLEANS COMPLETED",card.cleans)+cell("RECORDED SKIPPED VISITS",card.skips)+'</tr><tr>'+cell("BEST STREAK IN 2026",card.best,"cleans")+cell("ACTIVE FOUR-WEEKLY BINS",card.activeBins===null?"Not verified":card.activeBins,card.activeBins===null?"":"bins")+'</tr></table></td></tr>'+visits+
+ '<tr><td align="center" style="padding:15px 8px;color:#fff;font:900 15px/20px Arial,sans-serif">CURRENT STREAKS BY BIN</td></tr>'+
+ (rows?'<tr><td><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">'+rows+'</table></td></tr>':'<tr><td align="center" style="padding:15px;color:#b2d3f4;font:14px Arial,sans-serif">'+(card.activeJobs===null?"Current subscriptions not verified":"No active four-weekly jobs")+'</td></tr>')+
+ '<tr><td align="center" bgcolor="#176344" style="padding:18px 9px;background-color:#176344;color:#ffcf4a;font:900 20px/25px Arial,sans-serif">&#9733; '+esc(card.perfect?"PERFECT CURRENT STREAK":card.badge)+' &#9733;</td></tr>'+
+ '<tr><td align="center" style="padding:13px;color:#fff;font:14px/20px Arial,sans-serif">KEEP IT GOING IN 2027!<div style="font-size:11px;color:#b2d3f4;margin-top:6px">Verified records through '+esc(card.asOf)+'</div></td></tr></table>';
 }
 function mergeTemplate(template,card){
  if(typeof template!=="string"||template.length>250000||

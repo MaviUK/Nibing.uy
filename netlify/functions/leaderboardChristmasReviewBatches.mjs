@@ -5,6 +5,7 @@ import csrf from "./lib/leaderboardOwnerCsrf.js";
 import hq from "./lib/customerHQ.js";
 import history from "./lib/squeegeePreviewBinHistory.js";
 import batches from "./lib/christmasYearReviewBatches.js";
+import campaign from "./lib/christmasCampaignEmail.js";
 import scheduleCache from "./lib/christmasYearReviewScheduleStore.js";
 const PATH="/leaderboard-admin/christmas-review/batches";
 const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store",
@@ -17,13 +18,13 @@ function form(token){
  return '<form id="christmas-schedule-form" method="post" action="'+PATH+'" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+esc(token)+'">'+
  '<details><summary>Optional schedule repair (normally not needed)</summary><label>Current Squeegee backup (.sqg, processed privately on this device)<input type="file" id="christmas-backup" accept=".sqg"></label><label>Or use the prepared four-weekly schedule (JSON, same backup date)<input type="file" id="christmas-schedule-json" name="schedule" accept=".json,application/json"></label><p id="christmas-schedule-status" role="status" aria-live="polite"></p>'+
  '<label><input type="checkbox" name="verified" value="yes"> I confirm this is the current complete backup or schedule, and authorise saving its reduced subscription summary privately for subsequent previews.</label></details>'+
- '<label>Optional customer reference for individual preview<input type="text" name="reference" maxlength="30" autocomplete="off"></label><p><button name="action" value="preview">PREVIEW ONE CUSTOMER</button></p><p><button name="action" value="inspect">COUNT EXACT-REVIEW BATCHES</button></p>'+
- '<p><button name="action" value="download">DOWNLOAD PRIVATE BATCH PLAN</button></p></form>';
+ '<label>Optional customer reference for individual preview<input type="text" name="reference" maxlength="30" autocomplete="off"></label><p><button name="action" value="preview">PREVIEW ONE CUSTOMER &amp; COPY COMPLETE EMAIL</button></p><p><button name="action" value="inspect">COUNT EXACT-REVIEW BATCHES</button></p>'+
+ '<p><button name="action" value="download">DOWNLOAD PRIVATE BATCH PLAN WITH COMPLETE EMAIL HTML</button></p></form>';
 }
 function summary(plan){
  return '<section><h2>Batch feasibility</h2><p>Data through '+esc(plan.asOf)+'</p>'+
  '<p>Eligible unique email recipients: <strong>'+plan.recipients+'</strong><br>Exact-stat batches: <strong>'+plan.batches.length+'</strong><br>Largest matching batch: <strong>'+(plan.batches[0]?.refs.length||0)+'</strong><br>One-recipient batches: <strong>'+plan.batches.filter(b=>b.refs.length===1).length+'</strong><br>Unverified schedules: <strong>'+plan.unknownSchedules+'</strong><br>Held for review: <strong>'+plan.held.length+'</strong></p>'+
- '<p>Each batch may be sent only to its listed recipients. This is an optional manual alternative to a single personalised batch, not a claim that Squeegee can substitute a custom private card token.</p>'+
+ '<p>Each exported batch includes complete email HTML and may be sent only to its listed recipients. This is an optional manual alternative to a single personalised batch, not a claim that Squeegee can substitute a custom private card token.</p>'+
  (plan.readyForCompleteReviews?'':'<p>Full per-bin reviews are not ready: missing schedule evidence is not assumed to mean zero bins.</p>')+'</section>';
 }
 export default async function handler(request,context){
@@ -77,7 +78,10 @@ export default async function handler(request,context){
     return page("<p>Enter a valid customer reference.</p>"+form(token),400);
    const group=plan.batches.find(b=>b.refs.some(ref=>ref.toLowerCase()===reference.toLowerCase()));
    if(!group)return page("<p>No eligible verified review for that reference.</p>"+form(token),404);
-   return page("<p>Private owner preview for "+esc(reference)+". No messages sent.</p>"+batches.renderReviewHtml(group.card)+
+   const ready=group.card.activeBins!==null&&group.card.activeJobs!==null;
+   const full=ready?campaign.renderCampaignEmail(group.card):null;
+   const copy=full?'<section><h2>Complete Christmas email for '+esc(reference)+'</h2><p>Subject: Merry Christmas &amp; Happy New Year from NI Bin Guy</p><p>Verified figures are already in this HTML. Copy this only into a message for the selected customer. Squeegee fills the name and joke reference when sending. Do not use it as a shared bulk template.</p><label>Complete email HTML<textarea readonly rows="12">'+esc(full)+'</textarea></label><p><a href="https://nibing.uy/ni-bin-guy-christmas-2026-scene-hd.png" target="_blank" rel="noopener noreferrer">Open original public artwork</a></p></section>':'<section><strong>Complete email blocked until current subscription evidence is verified.</strong></section>';
+   return page("<p>Private owner preview for "+esc(reference)+". No messages sent.</p>"+batches.renderReviewHtml(group.card)+copy+
     scheduleStatus+form(token));
   }
   if(action==="download"){
@@ -85,7 +89,7 @@ export default async function handler(request,context){
     return page(scheduleStatus+summary(plan)+"<p>Resolve missing schedules for eligible recipients before exporting full reviews.</p>"+form(token),409);
    const result={version:1,asOf:plan.asOf,recipientCount:plan.recipients,
     heldForReview:plan.held,warning:"PRIVATE OWNER ONLY. Exclude all held references. Send each HTML block only to its listed references. No emails have been sent.",
-    batches:plan.batches.map(b=>({id:b.id,refs:b.refs,reviewHtml:batches.renderReviewHtml(b.card)}))};
+    batches:plan.batches.map(b=>({id:b.id,refs:b.refs,reviewHtml:batches.renderReviewHtml(b.card),emailHtml:campaign.renderCampaignEmail(b.card)}))};
    return new Response(JSON.stringify(result,null,2),{headers:{...headers,
     "Content-Type":"application/json; charset=utf-8",
     "Content-Disposition":'attachment; filename="NI-Bin-Guy-private-Christmas-batches.json"'}});
