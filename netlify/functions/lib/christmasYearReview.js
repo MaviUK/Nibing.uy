@@ -3,6 +3,30 @@
 // per-job snapshot. Never publish these data by a guessable customer ref.
 const {validDate,effectiveCleaningStreak}=require("./squeegeeCleaningStreak.js");
 const YEAR="2026",MINIMUM=4,DAY=86400000,MAX_AGE=7;
+const SKIP_LABELS=Object.freeze({
+ not_empty:"Bin not empty",not_out:"Bin not out",empty_or_out:"Not empty / not out",
+ access:"Access issue",holiday:"Holiday",weather:"Weather",requested:"Requested skip",
+ other:"Other / unspecified"
+});
+const SKIP_KEYS=Object.keys(SKIP_LABELS);
+function verifiedSkipBreakdown(details,expected,asOf){
+ if(!Array.isArray(details)||details.length>2500)return null;
+ const matched=new Map();
+ for(const d of details){
+  if(!d||typeof d.jobId!=="string"||!validDate(d.date)||
+     !d.date.startsWith(YEAR+"-")||d.date>asOf||!SKIP_KEYS.includes(d.category))return null;
+  const key=d.jobId.toLowerCase()+":"+d.date;
+  if(matched.has(key))return null;
+  matched.set(key,d.category);
+ }
+ const result={};
+ for(const key of SKIP_KEYS)result[key]=0;
+ for(const key of expected){
+  if(!matched.has(key))return null;
+  result[matched.get(key)]++;
+ }
+ return result;
+}
 const CLEAN=new Set(["paid_completed_clean","completed_payment_not_verified"]);
 const LABEL=/^(?:Black|Brown|Blue|Green)(?: \+ (?:Black|Brown|Blue|Green))*$/;
 function ukDay(now){
@@ -34,7 +58,7 @@ function bestInYear(events){
 // explicitly marks active-job information unavailable, rather than guessing.
 // Rows: {customerId,jobId,active,intervalDays,label,quantity?}. quantity
 // must be known to claim an individual physical-bin count/perfect award.
-function buildYearReview(account,subscriptions,{asOf,now=Date.now()}={}){
+function buildYearReview(account,subscriptions,{asOf,now=Date.now(),skipDetails=null}={}){
  if(!account||typeof account.id!=="string"||!Array.isArray(account.jobs)||
     !Array.isArray(account.events)||!validDate(asOf)||!Number.isFinite(now))return null;
  const today=ukDay(now);
@@ -58,7 +82,7 @@ function buildYearReview(account,subscriptions,{asOf,now=Date.now()}={}){
    if(!Number.isSafeInteger(e.quantity)||e.quantity<1||e.quantity>20)return null;
    cleans+=e.quantity;
   }else if(e.event==="recorded_skip"){
-   const k=e.j+":"+e.date;
+   const k=jobs[e.j].id.toLowerCase()+":"+e.date;
    if(!skipDays.has(k)){skipDays.add(k);skips++;}
   }
  }
@@ -105,6 +129,7 @@ function buildYearReview(account,subscriptions,{asOf,now=Date.now()}={}){
  }
  const badge=perfect?"PERFECT STREAK":
   best>=12?"CLEAN MACHINE":rows.some(r=>r.streak!==null&&r.streak>=4)?"STREAK STARTER":"THANK YOU";
- return {version:1,asOf,cleans,skips,best,activeBins,activeJobs,rows,perfect,badge};
+ const skipBreakdown=verifiedSkipBreakdown(skipDetails,skipDays,asOf);
+ return {version:1,asOf,cleans,skips,best,activeBins,activeJobs,rows,perfect,badge,skipBreakdown};
 }
-module.exports={buildYearReview,bestInYear,YEAR,MAX_AGE};
+module.exports={buildYearReview,bestInYear,YEAR,MAX_AGE,SKIP_LABELS,SKIP_KEYS};
