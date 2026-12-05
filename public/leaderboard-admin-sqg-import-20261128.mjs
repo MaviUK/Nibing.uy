@@ -54,7 +54,7 @@ if(form&&input&&error&&button&&progress){
   if(/\.json$/i.test(file.name)){form.submit();return;}
   busy=true;button.disabled=true;input.disabled=true;
   progress.style.display="block";progress.value=0;
-  let worker;
+  let worker,historySaved=false;
   try{
    explain("Preparing your private Squeegee backup. Keep this page open.");
    const refs=await fetch(form.action+"?referenceMap=1",{
@@ -68,7 +68,7 @@ if(form&&input&&error&&button&&progress){
       paidJobDays:Array.isArray(r.paidJobDays)?r.paidJobDays:[]};
    }
    const result=await new Promise((resolve,reject)=>{
-    worker=new Worker("/leaderboard-admin-sqg-worker-20261128.mjs",{type:"module"});
+    worker=new Worker("/leaderboard-admin-sqg-worker-20261128.mjs?v=20261205-review",{type:"module"});
     worker.onerror=()=>reject(Error("The secure archive decoder could not start on this device."));
     worker.onmessage=e=>{
       const data=e.data||{};
@@ -90,26 +90,55 @@ if(form&&input&&error&&button&&progress){
       result.snapshot.accounts.some(record=>!Array.isArray(record.jobs))){
      throw Error("Your browser loaded an older cleaning-points engine. Refresh this owner import page and select the .sqg backup again. No points were changed.");
    }
+   // Check both payloads before changing the saved history. The archive
+   // itself never leaves the device. Separate reduced POSTs avoid the
+   // Netlify request-size limit without requiring another file selection.
+   const reviewRequired=result.snapshot.asOf.startsWith("2026-");
+   let scheduleBytes=null;
+   if(reviewRequired){
+    if(result.schedule?.version!==1||result.schedule.asOf!==result.snapshot.asOf||
+       !Array.isArray(result.schedule.accounts)||
+       result.schedule.accounts.length!==result.snapshot.accounts.length)
+     throw Error("The Year in Review subscription data was not extracted. Refresh the page and retry the same backup.");
+    scheduleBytes=new Blob([JSON.stringify(result.schedule)],{type:"application/json"});
+    if(scheduleBytes.size<50||scheduleBytes.size>1700000)
+     throw Error("The Year in Review subscription summary exceeds the supported size.");
+   }
    const text=JSON.stringify(result.snapshot);
    const bytes=new Blob([text],{type:"application/json"});
    if(bytes.size<100||bytes.size>3800000)
     throw Error("The verified Customer HQ data is unexpectedly large; no scores were changed.");
    progress.value=99;
    explain("Uploading "+result.summary.verifiedPaidBins.toLocaleString("en-GB")+
-    " verified paid bins, securely saving customer history and consent choices…");
+    " verified paid bins, securely saving customer history and Year in Review…");
    const body=new FormData();
    body.append("csrf",form.querySelector('input[name="csrf"]').value);
    body.append("history",bytes,"NI_Bin_Guy_Customer_HQ_Private_"+result.snapshot.asOf+".json");
    const response=await fetch(form.action,{method:"POST",credentials:"same-origin",
     body,cache:"no-store",redirect:"follow"});
-   const reply=await response.text();
+   let reply=await response.text();
    if(!response.ok){
     throw Error("The website withheld the new points: "+privateErrorText(reply,response));
+   }
+   historySaved=true;
+   if(reviewRequired){
+    const revision=response.headers.get("X-Year-Review-History-Revision");
+    if(!revision)throw Error("The history was accepted, but the server did not confirm its revision. Refresh and retry the same backup.");
+    explain("Cleaning history saved. Saving current four-weekly bins and skipped visits automatically…");
+    const reviewBody=new FormData();
+    reviewBody.append("csrf",form.querySelector('input[name="csrf"]').value);
+    reviewBody.append("action","save_review_schedule");
+    reviewBody.append("historyRevision",revision);
+    reviewBody.append("schedule",scheduleBytes,"NI_Bin_Guy_Private_Schedule_"+result.snapshot.asOf+".json");
+    const reviewResponse=await fetch(form.action,{method:"POST",credentials:"same-origin",
+     body:reviewBody,cache:"no-store",redirect:"follow"});
+    reply=await reviewResponse.text();
+    if(!reviewResponse.ok)throw Error(privateErrorText(reply,reviewResponse));
    }
    progress.value=100;
    document.open();document.write(reply);document.close();
   }catch(err){
-   explain("No scores have been replaced. "+
+   explain((historySaved?"Cleaning history was accepted, but Year in Review was not confirmed. Retry the same backup; no duplicate points will be added. ":"No new import has been confirmed. ")+
     (typeof err?.message==="string"?err.message:"Backup processing failed."));
    progress.style.display="none";
   }finally{
