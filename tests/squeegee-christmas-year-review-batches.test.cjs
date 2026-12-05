@@ -19,7 +19,7 @@ test("identical complete reviews share one manual Squeegee batch; different stat
  assert.deepEqual(p.batches[0].refs,["CUS1","CUS2"]);
  assert.deepEqual(p.batches[1].refs,["CUS3"]);
  const html=mergeTemplate("<html>"+MARKER+"</html>",p.batches[0].card);
- assert.match(html,/PERFECT STREAK/);assert.match(html,/4 cleans/);
+ assert.match(html,/PERFECT CURRENT STREAK/);assert.match(html,/4 cleans/);
  assert.doesNotMatch(html,/CUS1|CUS2|example.invalid/);
 });
 test("unknown schedules are not treated as no active bins; duplicate email held",()=>{
