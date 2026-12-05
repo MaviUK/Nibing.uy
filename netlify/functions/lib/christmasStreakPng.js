@@ -17,6 +17,7 @@ const FONT = {
  '?':'0e110102040004','!':'04040404040004',
  "'":'04040800000000', '-':'0000001f000000',
  ',':'00000000000408', '.':'00000000000004', ':':'00040000040000',
+ '+':'0004041f040400', '(':'02040808080402', ')':'08040202020408',
  ' ':'00000000000000'
 };
 
@@ -90,7 +91,8 @@ function renderStreakCard(award){
    rect(44,y+15,42,52,c);rect(40,y+10,50,9,c);
    rect(50,y+69,12,10,[0,0,0]);rect(72,y+69,12,10,[0,0,0]);
    // Keep the two lines readable even for mixed-colour legacy jobs.
-   text(row.display,y+10,5,WHITE);
+   const labelScale=Math.max(3,Math.min(5,Math.floor((W-220)/(row.display.length*6))));
+   text(row.display,y+10,labelScale,WHITE);
    text(String(row.streak)+" CONSECUTIVE CLEANS",y+51,5,GOLD);
   }
   let y=248+rows.length*112;
