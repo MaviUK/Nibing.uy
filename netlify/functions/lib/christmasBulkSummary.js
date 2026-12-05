@@ -69,7 +69,8 @@ async function publishCampaign(store,inputs){
  const existing=await loadCampaign(store,inputs.now);
  if(existing)throw Error("revoke_existing_campaign_first");
  const record=prepareCampaign(inputs);
- await store.setJSON(KEY,record);
+ const saved=await store.setJSON(KEY,record,{onlyIfNew:true});
+ if(saved?.modified!==true)throw Error("revoke_existing_campaign_first");
  return record;
 }
 async function revokeCampaign(store){await store.delete(KEY);}

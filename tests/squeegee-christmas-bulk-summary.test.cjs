@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {prepareCampaign,lookupSummary,summary,EXPIRES}=require("../netlify/functions/lib/christmasBulkSummary.js");
+const {prepareCampaign,lookupSummary,summary,EXPIRES,publishCampaign,revokeCampaign}=require("../netlify/functions/lib/christmasBulkSummary.js");
 const {renderBulkCampaignEmail}=require("../netlify/functions/lib/christmasCampaignEmail.js");
 const {renderYearReview}=require("../netlify/functions/lib/christmasYearReviewPng.js");
 const asOf="2026-12-05",now=Date.parse(asOf+"T12:00:00Z"),key="a".repeat(64);
@@ -55,4 +55,17 @@ test("summary PNG ignores private skip dates even when passed a private card acc
  assert.equal(a.readUInt32BE(16),1080);
  assert.equal(a[25],2); // opaque RGB PNG
  assert.equal(renderYearReview(null,{summaryOnly:true}).readUInt32BE(20),164);
+});
+
+test("an existing campaign cannot be overwritten; explicit revocation enables a replacement",async()=>{
+ let value=null;
+ const store={get:async()=>value,setJSON:async(k,v,o)=>{
+  if(o?.onlyIfNew&&value)return {modified:false};
+  value=v;return {modified:true};
+ },delete:async()=>{value=null;}};
+ await publishCampaign(store,inputs);
+ await assert.rejects(()=>publishCampaign(store,{...inputs,accessKey:"b".repeat(64)}),/revoke_existing/);
+ await revokeCampaign(store);
+ const second=await publishCampaign(store,{...inputs,accessKey:"b".repeat(64)});
+ assert.equal(second.key,"b".repeat(64));
 });

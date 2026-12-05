@@ -55,7 +55,7 @@ function renderYearReview(card,{summaryOnly=false}={}){
  const visits=!summaryOnly&&card?.skips>0?(card.skipVisits?.length?card.skipVisits.slice(0,100).map(v=>v.label+" - "+formatVisitDate(v.date)):["Bin and date details not verified"]):[];
  if(!summaryOnly&&card?.skipVisits?.length>100)visits.push((card.skipVisits.length-100)+" MORE RECORDED VISITS");
  const reasonHeight=visits.length?68+visits.length*43:0;
- const W=1080, H=card?(summaryOnly?590:752)+Math.max(1,rows.length)*124+reasonHeight:164;
+ const W=1080, H=card?(summaryOnly?622:752)+Math.max(1,rows.length)*124+reasonHeight:164;
   const raw = Buffer.alloc(H * (W * 3 + 1));
   const stride = W * 3 + 1;
   function rect(x, y, w, h, color) {
@@ -119,7 +119,7 @@ function renderYearReview(card,{summaryOnly=false}={}){
   stat("BEST STREAK IN 2026",card.best+" CLEANS",333+reasonHeight);
   stat("ACTIVE FOUR-WEEKLY BINS",card.activeBins===null?"NOT VERIFIED":card.activeBins,449+reasonHeight);
   }
-  const offset=summaryOnly?-162:0;
+  const offset=summaryOnly?-130:0;
   text("CURRENT STREAKS BY BIN",574+reasonHeight+offset,6,WHITE);
   if(!rows.length){
    rect(25,635+reasonHeight+offset,W-50,105,PANEL);
