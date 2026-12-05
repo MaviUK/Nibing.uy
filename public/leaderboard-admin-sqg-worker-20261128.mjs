@@ -1,4 +1,5 @@
 import SevenZip from "./vendor/sqg-7zip/7zz.es6.js";
+import {makeScheduleState,acceptScheduleRecord,finishScheduleImport} from "./christmas-sqg-schedule.mjs";
 import {SCORE_VERSION,PENALTY_SOURCE_VERSION,makeState,acceptSqueegeeRecord,finishSqueegeeImport} from "./leaderboard-admin-sqg-converter-20261128.mjs";
 
 // Pinned upstream open-source 7-Zip WASM. The decoder alone is downloaded;
@@ -9,16 +10,18 @@ const emit=(stage,percent)=>self.postMessage({type:"progress",stage,percent});
 function checkMagic(bytes){
  return MAGIC.every((v,i)=>bytes[i]===v);
 }
-function parseRow(text,state){
+function parseRow(text,state,scheduleOnly=false){
  let line=text.trim();
  if(!line||line==="["||line==="]")return;
  if(line.startsWith("["))line=line.slice(1).trim();
  if(line.endsWith(","))line=line.slice(0,-1).trim();
  if(line==="]")return;
  if(!line)return;
- acceptSqueegeeRecord(state,JSON.parse(line));
+ const row=JSON.parse(line);
+ if(scheduleOnly)acceptScheduleRecord(state,row);
+ else acceptSqueegeeRecord(state,row);
 }
-async function convert(file,previous){
+async function convert(file,previous,scheduleOnly=false){
  if(!file||!/\.(sqg|7z)$/i.test(file.name)||file.size<10000||
    file.size>65_000_000)throw Error("Select a regular Squeegee .sqg backup under 65 MB.");
  emit("Reading your Squeegee backup on this device",2);
@@ -48,7 +51,7 @@ async function convert(file,previous){
  if(stat.size<10000000||stat.size>500000000)
   throw Error("The extracted Squeegee data exceeds the supported safety range.");
  emit("Checking customers, completed cleans and payments",30);
- const state=makeState();
+ const state=scheduleOnly?makeScheduleState():makeState();
  const handle=FS.open(pathname,"r"),block=new Uint8Array(512*1024);
  const decoder=new TextDecoder("utf-8",{fatal:true});
  let carry="",read=0,latest=0;
@@ -60,7 +63,7 @@ async function convert(file,previous){
    carry+=decoder.decode(block.subarray(0,count),{stream:true});
    let pos;
    while((pos=carry.indexOf("\n"))>=0) {
-    parseRow(carry.slice(0,pos),state);
+    parseRow(carry.slice(0,pos),state,scheduleOnly);
     carry=carry.slice(pos+1);
    }
    if(carry.length>10000000)
@@ -69,10 +72,14 @@ async function convert(file,previous){
    if(progress>=latest+3){latest=progress;emit("Recalculating paid bins and streaks",progress);}
   }
   carry+=decoder.decode();
-  if(carry.trim())parseRow(carry,state);
+  if(carry.trim())parseRow(carry,state,scheduleOnly);
  }finally{FS.close(handle);}
  if(read!==stat.size)
   throw Error("The archive finished early; no customer data was imported.");
+ if(scheduleOnly){
+  emit("Verified current four-weekly schedule ready",98);
+  return {schedule:finishScheduleImport(state,asOf)};
+ }
  emit("Reconciling private leaderboard scores",92);
  const outcome=finishSqueegeeImport(state,asOf,previous||{});
  if(outcome?.snapshot?.scoringVersion!==SCORE_VERSION||
@@ -83,9 +90,9 @@ async function convert(file,previous){
  return outcome;
 }
 self.onmessage=async e=>{
- const {file,previous}=e.data||{};
+ const {file,previous,scheduleOnly}=e.data||{};
  try{
-  const result=await convert(file,previous);
+  const result=await convert(file,previous,scheduleOnly===true);
   self.postMessage({type:"complete",result});
  }catch(error){
   const missingJob=error?.message==="missing_squeegee_recurring_job_id"||
