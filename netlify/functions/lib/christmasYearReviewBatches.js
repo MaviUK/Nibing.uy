@@ -2,7 +2,7 @@
 // Prepare exact-stat cohorts for manual Squeegee batch messages. No email
 // delivery, public customer lookup, secret URL, or write to Squeegee.
 // A cohort's HTML may be sent ONLY to the customer references in that cohort.
-const {buildYearReview,SKIP_LABELS}=require("./christmasYearReview.js");
+const {buildYearReview,formatVisitDate}=require("./christmasYearReview.js");
 const {validDate}=require("./squeegeeCleaningStreak.js");
 const REF=/^[A-Za-z0-9-]{1,30}$/;
 const EMAIL=/^[^\s@]{1,80}@[^\s@]{1,160}\.[^\s@]{2,24}$/;
@@ -67,7 +67,8 @@ function planBatches(snapshot,scheduleExport=null,{now=Date.now()}={}){
   // Serialize the exact rendered summary, with deterministic row order.
   // Never combine customers with merely similar statistics.
   const ordered=[...card.rows].sort((a,b)=>a.display.localeCompare(b.display));
-  const summary={...card,rows:ordered};
+  const {skipBreakdown,...displayedCard}=card;
+  const summary={...displayedCard,rows:ordered};
   const key=JSON.stringify(summary);
   let group=groups.get(key);
   if(!group){group={card:summary,refs:[]};groups.set(key,group);}
@@ -85,15 +86,15 @@ function planBatches(snapshot,scheduleExport=null,{now=Date.now()}={}){
 function renderReviewHtml(card){
  const cell=(label,value)=>'<tr><td align="center" style="padding:11px 8px;border:3px solid #101331;background:#20284c;color:#b2d3f4;font:700 13px Arial,sans-serif">'+esc(label)+'<div style="margin:6px 0 2px;font:900 28px Arial,sans-serif;color:#ffcf4a">'+esc(value)+'</div></td></tr>';
  const rows=card.rows.map(r=>'<tr><td style="padding:12px;background:#20284c;border:3px solid #101331;color:#fff;font:700 16px Arial,sans-serif">'+esc(r.display)+'<span style="float:right;color:#ffcf4a">'+esc(r.streak===null?"Not verified":r.streak+" cleans")+'</span></td></tr>').join("");
- const reasons=card.skipBreakdown&&card.skips>0?'<tr><td style="padding:12px 16px;background:#20284c;color:#b2d3f4;font:14px/1.6 Arial,sans-serif"><strong>Recorded reasons</strong><br>'+Object.entries(SKIP_LABELS).filter(([key])=>card.skipBreakdown[key]>0).map(([key,label])=>esc(label)+': '+card.skipBreakdown[key]).join('<br>')+'</td></tr>':"";
+ const visits=card.skips>0?'<tr><td style="padding:12px 16px;background:#20284c;color:#b2d3f4;font:14px/1.6 Arial,sans-serif"><strong>Skipped visits this year</strong><br>'+((card.skipVisits||[]).length?card.skipVisits.map(v=>esc(v.label)+' &mdash; '+esc(formatVisitDate(v.date))).join('<br>'):'Bin and date details not verified')+'</td></tr>':"";
  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0;border:3px solid #101331;background:#101331">'+
  '<tr><td align="center" style="padding:15px 8px;background:#ffcf4a;color:#101331;font:900 20px Arial,sans-serif">YOUR 2026 YEAR IN REVIEW</td></tr>'+
- cell("BIN CLEANS COMPLETED",card.cleans)+cell("RECORDED SKIPPED VISITS",card.skips)+reasons+cell("BEST STREAK IN 2026",card.best+" cleans")+
+ cell("BIN CLEANS COMPLETED",card.cleans)+cell("RECORDED SKIPPED VISITS",card.skips)+visits+cell("BEST STREAK IN 2026",card.best+" cleans")+
  cell("ACTIVE FOUR-WEEKLY BINS",card.activeBins===null?"Not verified":card.activeBins)+
  '<tr><td align="center" style="padding:14px;color:#fff;font:900 16px Arial,sans-serif">CURRENT STREAKS BY BIN</td></tr>'+
  (rows||'<tr><td align="center" style="padding:15px;color:#b2d3f4;font:14px Arial,sans-serif">'+
  (card.activeJobs===null?"Current subscriptions not verified":"No active four-weekly jobs")+'</td></tr>')+
- '<tr><td align="center" style="padding:16px 9px;background:#176344;color:#ffcf4a;font:900 20px Arial,sans-serif">'+esc(card.badge)+'</td></tr>'+
+ '<tr><td align="center" style="padding:16px 9px;background:#176344;color:#ffcf4a;font:900 20px Arial,sans-serif">'+esc(card.perfect?"PERFECT CURRENT STREAK":card.badge)+'</td></tr>'+
  '<tr><td align="center" style="padding:13px;color:#fff;font:14px Arial,sans-serif">KEEP IT GOING IN 2027!<div style="font-size:11px;margin-top:8px;color:#b2d3f4">Verified records through '+esc(card.asOf)+'</div></td></tr></table>';
 }
 function mergeTemplate(template,card){
