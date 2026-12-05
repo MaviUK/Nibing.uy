@@ -6,6 +6,9 @@ import hq from "./lib/customerHQ.js";
 import history from "./lib/squeegeePreviewBinHistory.js";
 import batches from "./lib/christmasYearReviewBatches.js";
 import campaign from "./lib/christmasCampaignEmail.js";
+import bulk from "./lib/christmasBulkSummary.js";
+import names from "./lib/squeegeeLeaderboardNameConsent.js";
+import historical from "./lib/squeegeeActiveLeaderboardImport.js";
 import scheduleCache from "./lib/christmasYearReviewScheduleStore.js";
 const PATH="/leaderboard-admin/christmas-review/batches";
 const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store",
@@ -14,6 +17,13 @@ const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"privat
  "Content-Security-Policy":"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://raw.githubusercontent.com; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const page=(body,status=200)=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Christmas batch planner</title><style>body{background:#101331;color:white;font:16px/1.6 system-ui,sans-serif;max-width:850px;margin:24px auto;padding:16px}h1,a{color:#ffcf4a}label{display:block;margin:12px 0}textarea{width:100%;box-sizing:border-box;min-height:130px}button{background:#ffcf4a;color:#101331;font-weight:900;padding:12px;border:0;cursor:pointer}section{background:#20284c;padding:16px;margin:16px 0}code{overflow-wrap:anywhere}</style><main><p><a href="/leaderboard-admin/christmas-review">Individual preview</a> &middot; <a href="/leaderboard-admin">Owner dashboard</a></p><h1>2026 Christmas batch planner</h1>'+body+'</main><script type="module" src="/christmas-sqg-batch-upload.mjs"></script></html>',{status,headers});
+function bulkForm(token,active){
+ const state=active?'<p><strong>Bulk email prepared.</strong> '+esc(active.count)+' eligible summaries; '+esc(active.held)+' held or ineligible. Records through '+esc(active.asOf)+'. Expires 1 February 2027.</p><p>Paste the complete HTML into Squeegee once. Squeegee replaces [customerRef] for every recipient. Ineligible references show a generic festive message.</p><label>Complete bulk email HTML<textarea readonly rows="12">'+esc(campaign.renderBulkCampaignEmail(active.key))+'</textarea></label>':'<p>Prepare a fixed, dated set of aggregate summaries from the latest verified history and schedule. Only eligible leaderboard customers who have not opted out are included. Skipped dates, reasons, personal details and payment information are excluded.</p>';
+ return '<section><h2>ONE PERSONALISED SQUEEGEE EMAIL</h2><p>Subject: Merry Christmas &amp; Happy New Year from NI Bin Guy</p>'+state+
+ '<form method="post" action="'+PATH+'" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+esc(token)+'">'+
+ (active?'<p><label><input type="checkbox" name="bulkConfirm" value="yes" required> I understand revoking this campaign makes all its previously sent review images show the generic message.</label></p><button name="action" value="bulk_revoke">REVOKE BULK CAMPAIGN</button>':'<p><label><input type="checkbox" name="bulkConfirm" value="yes" required> I have verified that these aggregate summaries may be shared with this eligible audience. I understand the campaign key is shared across recipients and customer references are not individual authentication; detailed history must stay private.</label></p><button name="action" value="bulk_prepare">PREPARE ONE BULK EMAIL</button>')+
+ '</form><p>Nothing is sent automatically. Do not publish or share the campaign HTML outside the intended mailing. Use the individual private review option if recipient-only confidentiality is required.</p></section>';
+}
 function form(token){
  return '<form id="christmas-schedule-form" method="post" action="'+PATH+'" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+esc(token)+'">'+
  '<details><summary>Optional schedule repair (normally not needed)</summary><label>Current Squeegee backup (.sqg, processed privately on this device)<input type="file" id="christmas-backup" accept=".sqg"></label><label>Or use the prepared four-weekly schedule (JSON, same backup date)<input type="file" id="christmas-schedule-json" name="schedule" accept=".json,application/json"></label><p id="christmas-schedule-status" role="status" aria-live="polite"></p>'+
@@ -36,7 +46,7 @@ export default async function handler(request,context){
  if(!["GET","POST"].includes(request.method))return page("<p>Method not allowed.</p>",405);
  const token=csrf.tokenForOwnerSession(cookie,process.env);
  try{
-  let schedules=null,action="inspect",reference="";
+  let schedules=null,action="inspect",reference="",bulkConfirm=false;
   if(request.method==="POST"){
    const len=Number(request.headers.get("content-length")||0);
    if(!Number.isFinite(len)||len>2000000)return page("<p>File too large.</p>",413);
@@ -45,13 +55,20 @@ export default async function handler(request,context){
     return page("<p>Invalid owner session.</p>",403);
    action=formData.get("action");
    reference=String(formData.get("reference")||"").trim();
-   if(!["inspect","download","preview"].includes(action))return page("<p>Invalid action.</p>",400);
+   bulkConfirm=formData.get("bulkConfirm")==="yes";
+   if(!["inspect","download","preview","bulk_prepare","bulk_revoke"].includes(action))return page("<p>Invalid action.</p>",400);
    const file=formData.get("schedule");
    if(file&&typeof file.text==="function"&&file.size>0){
     if(file.size>1700000||formData.get("verified")!=="yes")
      return page("<p>Verify the complete schedule before uploading.</p>"+form(token),400);
     schedules=JSON.parse(await file.text());
    }
+  }
+  const bulkStore=getStore({name:bulk.STORE,consistency:"strong"});
+  if(action==="bulk_revoke"){
+   if(!bulkConfirm)return page("<p>Confirm revocation first.</p>"+form(token),400);
+   await bulk.revokeCampaign(bulkStore);
+   return new Response(null,{status:303,headers:{Location:PATH,"Cache-Control":"no-store"}});
   }
   const savedHistory=await getStore({name:hq.DATA_STORE,consistency:"strong"})
     .getWithMetadata(hq.DATA_KEY,{type:"json",consistency:"strong"});
@@ -72,6 +89,16 @@ export default async function handler(request,context){
   const scheduleStatus=schedules?
    '<section><strong>Verified schedule saved</strong><p>Backup: '+esc(snapshot.asOf)+'. Select a customer reference without uploading again. The normal Update Leaderboard upload now refreshes this schedule automatically.</p></section>':
    '<section><strong>Current subscriptions not yet saved</strong><p>Use <a href="/leaderboard-admin/upload">Update Leaderboard</a> with your latest complete Squeegee backup. It now updates the Year in Review automatically. Alternatively, use the optional schedule repair below with the backup matching '+esc(snapshot.asOf)+'.</p></section>';
+  let activeBulk=await bulk.loadCampaign(bulkStore);
+  if(action==="bulk_prepare"){
+   if(!bulkConfirm||!schedules)return page("<p>Verify the current schedule and confirm aggregate-summary sharing before preparing the bulk email.</p>"+scheduleStatus+bulkForm(token,activeBulk)+form(token),409);
+   if(activeBulk)return page("<p>A campaign is already prepared. Revoke it before preparing a replacement.</p>"+bulkForm(token,activeBulk)+form(token),409);
+   const ledger=await getStore({name:names.STORE_NAME,consistency:"strong"}).get(names.KEY,{type:"json",consistency:"strong"});
+   try{
+    activeBulk=await bulk.publishCampaign(bulkStore,{snapshot,schedules,ledger,eligible:hq.eligibleRankedEmailAccounts(snapshot),canonicalRef:historical.canonicalLegacyRef});
+   }catch{return page("<p>Bulk review preparation blocked. Refresh the verified history, schedule and leaderboard eligibility data. No messages sent.</p>"+scheduleStatus+bulkForm(token,null)+form(token),409);}
+   return new Response(null,{status:303,headers:{Location:PATH,"Cache-Control":"no-store"}});
+  }
   const plan=batches.planBatches(snapshot,schedules);
   if(action==="preview"){
    if(!/^[A-Za-z0-9-]{1,30}$/.test(reference))
@@ -94,7 +121,7 @@ export default async function handler(request,context){
     "Content-Type":"application/json; charset=utf-8",
     "Content-Disposition":'attachment; filename="NI-Bin-Guy-private-Christmas-batches.json"'}});
   }
-  return page(scheduleStatus+summary(plan)+form(token));
+  return page(scheduleStatus+bulkForm(token,activeBulk)+summary(plan)+form(token));
  }catch{return page("<p>Could not verify the backup or schedule. No messages sent or records changed.</p>"+form(token),400);}
 }
 // Netlify discovers function routes statically; keep this path literal.

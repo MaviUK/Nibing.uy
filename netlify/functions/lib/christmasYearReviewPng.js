@@ -48,14 +48,14 @@ function chunk(type, data) {
 const NAVY=[16,19,49], PANEL=[32,40,76], GOLD=[255,207,74],
  WHITE=[255,255,255], MINT=[134,228,172], ICE=[178,211,244], RED=[169,47,69];
 const COLORS={Black:[85,85,85],Brown:[153,100,70],Blue:[48,123,216],Green:[40,134,74]};
-function renderYearReview(card){
+function renderYearReview(card,{summaryOnly=false}={}){
  const rows=card?.rows||[];
  if(rows.length>50)throw Error("review_too_many_rows_for_email");
  // Bound image memory for exceptional histories; the HTML review lists all visits.
- const visits=card?.skips>0?(card.skipVisits?.length?card.skipVisits.slice(0,100).map(v=>v.label+" - "+formatVisitDate(v.date)):["Bin and date details not verified"]):[];
- if(card?.skipVisits?.length>100)visits.push((card.skipVisits.length-100)+" MORE RECORDED VISITS");
+ const visits=!summaryOnly&&card?.skips>0?(card.skipVisits?.length?card.skipVisits.slice(0,100).map(v=>v.label+" - "+formatVisitDate(v.date)):["Bin and date details not verified"]):[];
+ if(!summaryOnly&&card?.skipVisits?.length>100)visits.push((card.skipVisits.length-100)+" MORE RECORDED VISITS");
  const reasonHeight=visits.length?68+visits.length*43:0;
- const W=1080, H=card?752+Math.max(1,rows.length)*124+reasonHeight:164;
+ const W=1080, H=card?(summaryOnly?590:752)+Math.max(1,rows.length)*124+reasonHeight:164;
   const raw = Buffer.alloc(H * (W * 3 + 1));
   const stride = W * 3 + 1;
   function rect(x, y, w, h, color) {
@@ -68,9 +68,9 @@ function renderYearReview(card){
       }
     }
   }
-  function line(text, y, scale, color) {
+  function line(text, y, scale, color, center=W/2) {
     const width = (text.length * 6 - 1) * scale;
-    let x = Math.floor((W - width) / 2);
+    let x = Math.floor(center - width / 2);
     for (const char of text) {
       const glyph = FONT[char] || FONT['?'];
       for (let r=0; r<7; r++) {
@@ -83,7 +83,7 @@ function renderYearReview(card){
     }
   }
 
- function text(s,y,scale,color){s=String(s).toUpperCase();line(s,y,Math.max(1,Math.min(scale,Math.floor((W-64)/(6*Math.max(1,s.length))))),color);}
+ function text(s,y,scale,color,center=W/2,available=W-64){s=String(s).toUpperCase();line(s,y,Math.max(1,Math.min(scale,Math.floor(available/(6*Math.max(1,s.length))))),color,center);}
  rect(0,0,W,H,NAVY);
  if(!card){
   text("THANK YOU FOR YOUR SUPPORT!",29,6,GOLD);
@@ -96,6 +96,19 @@ function renderYearReview(card){
    text(label,y+10,5,ICE);
    text(value,y+53,6,GOLD);
   }
+  if(summaryOnly){
+   const tile=(x,y,labelA,labelB,value)=>{
+    const width=506,center=x+width/2;
+    rect(x,y,width,150,PANEL);
+    text(labelA,y+12,5,ICE,center,width-30);
+    text(labelB,y+53,5,ICE,center,width-30);
+    text(value,y+96,7,GOLD,center,width-30);
+   };
+   tile(25,101,"BIN CLEANS","COMPLETED",card.cleans);
+   tile(549,101,"RECORDED SKIPPED","VISITS",card.skips);
+   tile(25,267,"BEST STREAK","IN 2026",card.best);
+   tile(549,267,"ACTIVE FOUR-WEEKLY","BINS",card.activeBins===null?"NOT VERIFIED":card.activeBins);
+  }else{
   stat("BIN CLEANS COMPLETED",card.cleans,101);
   stat("RECORDED SKIPPED VISITS",card.skips,217);
   if(visits.length){
@@ -105,12 +118,14 @@ function renderYearReview(card){
   }
   stat("BEST STREAK IN 2026",card.best+" CLEANS",333+reasonHeight);
   stat("ACTIVE FOUR-WEEKLY BINS",card.activeBins===null?"NOT VERIFIED":card.activeBins,449+reasonHeight);
-  text("CURRENT STREAKS BY BIN",574+reasonHeight,6,WHITE);
+  }
+  const offset=summaryOnly?-162:0;
+  text("CURRENT STREAKS BY BIN",574+reasonHeight+offset,6,WHITE);
   if(!rows.length){
-   rect(25,635+reasonHeight,W-50,105,PANEL);
-   text(card.activeJobs===null?"SUBSCRIPTIONS NOT VERIFIED":"NO ACTIVE FOUR-WEEKLY JOBS",666+reasonHeight,5,ICE);
+   rect(25,635+reasonHeight+offset,W-50,105,PANEL);
+   text(card.activeJobs===null?"SUBSCRIPTIONS NOT VERIFIED":"NO ACTIVE FOUR-WEEKLY JOBS",666+reasonHeight+offset,5,ICE);
   } else rows.forEach((r,i)=>{
-   const y=635+reasonHeight+i*124;
+   const y=635+reasonHeight+offset+i*124;
    rect(25,y,W-50,106,PANEL);
    rect(48,y+23,42,56,COLORS[r.label]||ICE);
    rect(43,y+17,52,10,COLORS[r.label]||ICE);
@@ -118,7 +133,7 @@ function renderYearReview(card){
    text(r.display,y+11,5,WHITE);
    text(r.streak===null?"NOT VERIFIED":r.streak+" CLEANS",y+56,6,GOLD);
   });
-  const y=635+reasonHeight+Math.max(1,rows.length)*124;
+  const y=635+reasonHeight+offset+Math.max(1,rows.length)*124;
   rect(25,y,W-50,52,RED);
   text(card.perfect?"PERFECT CURRENT STREAK":card.badge,y+8,5,WHITE);
   text("DATA THROUGH "+card.asOf,y+65,4,ICE);
