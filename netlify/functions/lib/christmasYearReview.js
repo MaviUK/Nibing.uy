@@ -76,24 +76,32 @@ function buildYearReview(account,subscriptions,{asOf,now=Date.now()}={}){
    if(typeof s.jobId!=="string"||!s.jobId||seen.has(s.jobId.toLowerCase())||!LABEL.test(s.label))return null;
    const id=s.jobId.toLowerCase(),i=index.get(id);
    seen.add(id);
-   if(i!==undefined&&jobs[i].label!==s.label)return null;
+   // Order of colours is immaterial; a changed historical service mix is not.
+   // Keep the verified current subscription visible but withhold its streak
+   // rather than attributing an old job streak to a different bin.
+   const sameColours=i!==undefined && LABEL.test(jobs[i].label) &&
+     jobs[i].label.split(" + ").sort().join("|")===s.label.split(" + ").sort().join("|");
    const quantity=Number.isSafeInteger(s.quantity)&&s.quantity>=1&&s.quantity<=20?s.quantity:null;
-   const streak=i===undefined?null:Math.min(jobs[i].currentStreak,
+   const streak=!sameColours?null:Math.min(jobs[i].currentStreak,
      effectiveCleaningStreak(byJob[i],{now}).currentStreak);
-   rows.push({label:s.label,streak,quantity});
+   // Grouped services or changing physical quantity are shared job records,
+   // never evidence of an independent streak for each individual bin.
+   const shared=quantity!==1||s.label.includes(" + ")||
+     (i!==undefined&&byJob[i].some(e=>CLEAN.has(e.event)&&e.quantity!==quantity));
+   rows.push({label:s.label,streak,quantity,shared});
    labels.set(s.label,(labels.get(s.label)||0)+1);
   }
   const seq=new Map();
   rows=rows.map(row=>{
    const i=(seq.get(row.label)||0)+1;seq.set(row.label,i);
-   return {...row,display:row.label+(row.quantity===1&&!row.label.includes(" + ")?" bin":" job")+
+   return {...row,display:row.label+(row.shared?(row.quantity&&row.quantity>1?" x"+row.quantity+" job":" job"):" bin")+
     (labels.get(row.label)>1?" "+i:"")};
   });
   activeJobs=rows.length;
   if(rows.every(r=>r.quantity!==null))activeBins=rows.reduce((n,r)=>n+r.quantity,0);
   // Grouped/multi-bin records cannot prove an individual streak for every
   // physical bin, and no-history jobs must never qualify by default.
-  perfect=rows.length>0&&rows.every(r=>r.quantity===1&&!r.label.includes(" + ")&&r.streak!==null&&r.streak>=MINIMUM);
+  perfect=rows.length>0&&rows.every(r=>!r.shared&&r.streak!==null&&r.streak>=MINIMUM);
  }
  const badge=perfect?"PERFECT STREAK":
   best>=12?"CLEAN MACHINE":rows.some(r=>r.streak!==null&&r.streak>=4)?"STREAK STARTER":"THANK YOU";
