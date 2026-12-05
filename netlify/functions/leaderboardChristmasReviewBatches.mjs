@@ -77,5 +77,6 @@ export default async function handler(request,context){
   return page(summary(plan)+form(token));
  }catch{return page("<p>Could not verify the backup or schedule. No messages sent or records changed.</p>"+form(token),400);}
 }
-export const config={path:PATH,method:["GET","POST"],
+// Netlify discovers function routes statically; keep this path literal.
+export const config={path:"/leaderboard-admin/christmas-review/batches",method:["GET","POST"],
  rateLimit:{action:"rate_limit",aggregateBy:"ip",windowSize:60,windowLimit:30}};
