@@ -1,6 +1,6 @@
 "use strict";
 const {deflateSync}=require("node:zlib");
-const {SKIP_LABELS}=require("./christmasYearReview.js");
+const {formatVisitDate}=require("./christmasYearReview.js");
 const FONT = {
  A:'0e11111f111111', B:'1e11111e11111e', C:'0f10101010100f',
  D:'1e11111111111e', E:'1f10101e10101f', F:'1f10101e101010',
@@ -51,8 +51,10 @@ const COLORS={Black:[85,85,85],Brown:[153,100,70],Blue:[48,123,216],Green:[40,13
 function renderYearReview(card){
  const rows=card?.rows||[];
  if(rows.length>50)throw Error("review_too_many_rows_for_email");
- const reasons=card?.skipBreakdown?Object.entries(SKIP_LABELS).filter(([key])=>card.skipBreakdown[key]>0):[];
- const reasonHeight=reasons.length?58+reasons.length*43:0;
+ // Bound image memory for exceptional histories; the HTML review lists all visits.
+ const visits=card?.skips>0?(card.skipVisits?.length?card.skipVisits.slice(0,100).map(v=>v.label+" - "+formatVisitDate(v.date)):["Bin and date details not verified"]):[];
+ if(card?.skipVisits?.length>100)visits.push((card.skipVisits.length-100)+" MORE RECORDED VISITS");
+ const reasonHeight=visits.length?68+visits.length*43:0;
  const W=1080, H=card?752+Math.max(1,rows.length)*124+reasonHeight:164;
   const raw = Buffer.alloc(H * (W * 3 + 1));
   const stride = W * 3 + 1;
@@ -96,10 +98,10 @@ function renderYearReview(card){
   }
   stat("BIN CLEANS COMPLETED",card.cleans,101);
   stat("RECORDED SKIPPED VISITS",card.skips,217);
-  if(reasons.length){
+  if(visits.length){
    rect(25,333,W-50,reasonHeight-14,PANEL);
-   text("RECORDED REASONS",344,5,ICE);
-   reasons.forEach(([key,label],i)=>text(label+": "+card.skipBreakdown[key],388+i*43,5,WHITE));
+   text("SKIPPED VISITS THIS YEAR",344,5,ICE);
+   visits.forEach((visit,i)=>text(visit,388+i*43,5,WHITE));
   }
   stat("BEST STREAK IN 2026",card.best+" CLEANS",333+reasonHeight);
   stat("ACTIVE FOUR-WEEKLY BINS",card.activeBins===null?"NOT VERIFIED":card.activeBins,449+reasonHeight);
@@ -118,7 +120,7 @@ function renderYearReview(card){
   });
   const y=635+reasonHeight+Math.max(1,rows.length)*124;
   rect(25,y,W-50,52,RED);
-  text(card.badge,y+8,5,WHITE);
+  text(card.perfect?"PERFECT CURRENT STREAK":card.badge,y+8,5,WHITE);
   text("DATA THROUGH "+card.asOf,y+65,4,ICE);
  }
   const ihdr = Buffer.alloc(13);

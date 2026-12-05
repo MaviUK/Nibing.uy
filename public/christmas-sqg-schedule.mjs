@@ -54,9 +54,19 @@ function acceptSkippedVisit(state,row){
  let skips=state.skips.get(customerId);
  if(!skips){skips=new Map();state.skips.set(customerId,skips);}
  const key=jobId+":"+date,category=skipCategory(row.skipReason);
+ // The services attached to this occurrence are stronger evidence than the
+ // current job configuration, which may have changed since the skipped day.
+ let label=null,quantity=null;
+ try{
+  const bins=binServices(row.services);
+  if(bins.quantity>0&&bins.label){label=bins.label.split(" + ").sort().join(" + ");quantity=bins.quantity;}
+ }catch{/* A missing or ambiguous service is not a reason to invent a bin. */}
  const previous=skips.get(key);
- // A contradictory reason is not evidence for any specific category.
- skips.set(key,{jobId,date,category:previous&&previous.category!==category?"other":category});
+ const labelUnverified=previous?.labelUnverified===true||!!previous&&((previous.label??null)!==label||(previous.quantity??null)!==quantity);
+ if(labelUnverified){label=null;quantity=null;}
+ // Only allowlisted colour labels; never retain raw descriptions or notes.
+ skips.set(key,{jobId,date,category:previous&&previous.category!==category?"other":category,
+  ...(label?{label,quantity}:labelUnverified?{labelUnverified:true}:{})});
 }
 export function acceptScheduleRecord(state,row){
  if(!row||typeof row!=="object")throw Error("invalid_backup_record");

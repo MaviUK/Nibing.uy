@@ -29,6 +29,46 @@ function verifiedSkipBreakdown(details,expected,asOf){
 }
 const CLEAN=new Set(["paid_completed_clean","completed_payment_not_verified"]);
 const LABEL=/^(?:Black|Brown|Blue|Green)(?: \+ (?:Black|Brown|Blue|Green))*$/;
+// A recorded occurrence date and historical service colour are the source
+// of truth; do not relabel an old skip with today's subscription colour.
+const SKIP_VISIT_LABEL=/^(?:(?:Black|Brown|Blue|Green)(?: \+ (?:Black|Brown|Blue|Green))* (?:bin|bins \(shared job\)|bin job)|Bin not verified)$/;
+const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function formatVisitDate(date){
+ return validDate(date)?date.slice(8,10)+" "+MONTHS[Number(date.slice(5,7))-1]+" "+date.slice(0,4):"Date not verified";
+}
+function recordedSkipVisits(jobs,events,details,expected,asOf){
+ const evidence=new Map(),conflicts=new Set();
+ if(Array.isArray(details)&&details.length<=2500){
+  for(const d of details){
+   if(!d||typeof d.jobId!=="string"||!validDate(d.date)||d.date>asOf)continue;
+   const key=d.jobId.toLowerCase()+":"+d.date;
+   if(!expected.has(key))continue;
+   if(evidence.has(key)){conflicts.add(key);continue;}
+   evidence.set(key,d);
+  }
+ }
+ const visits=[],seen=new Set();
+ for(const e of events){
+  if(e.event!=="recorded_skip"||!e.date.startsWith(YEAR+"-"))continue;
+  const job=jobs[e.j],key=job.id.toLowerCase()+":"+e.date;
+  if(!expected.has(key)||seen.has(key))continue;
+  seen.add(key);
+  const d=evidence.get(key);
+  let label="Bin not verified";
+  if(!conflicts.has(key)&&!d?.labelUnverified){
+   if(typeof d?.label==="string"&&LABEL.test(d.label)){
+    label=d.label+(d.label.includes(" + ")?" bins (shared job)":
+     Number.isSafeInteger(d.quantity)&&d.quantity>1?" bins (shared job)":" bin");
+   }else if(typeof job.label==="string"&&LABEL.test(job.label)&&!job.label.includes(" + ")){
+    // Single-colour historical job, not a claim about an individually
+    // identified physical bin or today's service.
+    label=job.label+" bin job";
+   }
+  }
+  visits.push({label,date:e.date});
+ }
+ return visits.sort((a,b)=>a.date.localeCompare(b.date)||a.label.localeCompare(b.label));
+}
 function ukDay(now){
  const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",
  year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(now)).map(x=>[x.type,x.value]));
@@ -127,9 +167,10 @@ function buildYearReview(account,subscriptions,{asOf,now=Date.now(),skipDetails=
   // physical bin, and no-history jobs must never qualify by default.
   perfect=rows.length>0&&rows.every(r=>!r.shared&&r.streak!==null&&r.streak>=MINIMUM);
  }
- const badge=perfect?"PERFECT STREAK":
+ const badge=perfect?"PERFECT CURRENT STREAK":
   best>=12?"CLEAN MACHINE":rows.some(r=>r.streak!==null&&r.streak>=4)?"STREAK STARTER":"THANK YOU";
  const skipBreakdown=verifiedSkipBreakdown(skipDetails,skipDays,asOf);
- return {version:1,asOf,cleans,skips,best,activeBins,activeJobs,rows,perfect,badge,skipBreakdown};
+ const skipVisits=recordedSkipVisits(jobs,account.events,skipDetails,skipDays,asOf);
+ return {version:1,asOf,cleans,skips,best,activeBins,activeJobs,rows,perfect,badge,skipBreakdown,skipVisits};
 }
-module.exports={buildYearReview,bestInYear,YEAR,MAX_AGE,SKIP_LABELS,SKIP_KEYS};
+module.exports={buildYearReview,bestInYear,YEAR,MAX_AGE,SKIP_LABELS,SKIP_KEYS,SKIP_VISIT_LABEL,formatVisitDate};
