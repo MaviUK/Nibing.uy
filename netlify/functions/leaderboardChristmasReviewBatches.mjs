@@ -1,0 +1,72 @@
+// Read-only owner-only campaign planner. No email delivery or writes.
+import {getStore} from "@netlify/blobs";
+import owner from "./lib/leaderboardOwnerAuth.js";
+import csrf from "./lib/leaderboardOwnerCsrf.js";
+import hq from "./lib/customerHQ.js";
+import history from "./lib/squeegeePreviewBinHistory.js";
+import batches from "./lib/christmasYearReviewBatches.js";
+const PATH="/leaderboard-admin/christmas-review/batches";
+const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store",
+ "Pragma":"no-cache","X-Robots-Tag":"noindex, nofollow, noarchive",
+ "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Vary":"Cookie",
+ "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const page=(body,status=200)=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Christmas batch planner</title><style>body{background:#101331;color:white;font:16px/1.6 system-ui,sans-serif;max-width:850px;margin:24px auto;padding:16px}h1,a{color:#ffcf4a}label{display:block;margin:12px 0}textarea{width:100%;box-sizing:border-box;min-height:130px}button{background:#ffcf4a;color:#101331;font-weight:900;padding:12px;border:0;cursor:pointer}section{background:#20284c;padding:16px;margin:16px 0}code{overflow-wrap:anywhere}</style><main><p><a href="/leaderboard-admin/christmas-review">Individual preview</a> &middot; <a href="/leaderboard-admin">Owner dashboard</a></p><h1>2026 Christmas batch planner</h1>'+body+'</main></html>',{status,headers});
+function form(token){
+ return '<form method="post" action="'+PATH+'" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+esc(token)+'">'+
+ '<label>Optional independently verified complete four-weekly schedule (JSON, same date as the backup)<input type="file" name="schedule" accept=".json,application/json"></label>'+
+ '<label><input type="checkbox" name="verified" value="yes"> I have verified that this schedule is current and complete.</label>'+
+ '<p><button name="action" value="inspect">COUNT EXACT-REVIEW BATCHES</button></p>'+
+ '<p><button name="action" value="download">DOWNLOAD PRIVATE BATCH PLAN</button></p></form>';
+}
+function summary(plan){
+ return '<section><h2>Batch feasibility</h2><p>Data through '+esc(plan.asOf)+'</p>'+
+ '<p>Eligible unique email recipients: <strong>'+plan.recipients+'</strong><br>Exact-stat batches: <strong>'+plan.batches.length+'</strong><br>Largest matching batch: <strong>'+(plan.batches[0]?.refs.length||0)+'</strong><br>One-recipient batches: <strong>'+plan.batches.filter(b=>b.refs.length===1).length+'</strong><br>Unverified schedules: <strong>'+plan.unknownSchedules+'</strong><br>Held for review: <strong>'+plan.held.length+'</strong></p>'+
+ '<p>Each batch may be sent only to its listed recipients. This is an optional manual alternative to a single personalised batch, not a claim that Squeegee can substitute a custom private card token.</p>'+
+ (plan.readyForCompleteReviews?'':'<p>Full per-bin reviews are not ready: missing schedule evidence is not assumed to mean zero bins.</p>')+'</section>';
+}
+export default async function handler(request,context){
+ const url=new URL(request.url);
+ const scope={hostname:url.hostname,deployContext:context?.deploy?.context,siteId:context?.site?.id};
+ const cookie=owner.fromHeader(request.headers.get("cookie"));
+ if(!owner.validCookie(cookie,process.env,Date.now(),scope))
+  return new Response(null,{status:303,headers:{Location:"/leaderboard-admin","Cache-Control":"no-store"}});
+ if(!["GET","POST"].includes(request.method))return page("<p>Method not allowed.</p>",405);
+ const token=csrf.tokenForOwnerSession(cookie,process.env);
+ try{
+  let schedules=null,action="inspect";
+  if(request.method==="POST"){
+   const len=Number(request.headers.get("content-length")||0);
+   if(!Number.isFinite(len)||len>2000000)return page("<p>File too large.</p>",413);
+   const formData=await request.formData();
+   if(!csrf.isAllowedOwnerUpload({cookie,token:formData.get("csrf"),env:process.env,headers:request.headers}))
+    return page("<p>Invalid owner session.</p>",403);
+   action=formData.get("action");
+   if(!["inspect","download"].includes(action))return page("<p>Invalid action.</p>",400);
+   const file=formData.get("schedule");
+   if(file&&typeof file.text==="function"&&file.size>0){
+    if(file.size>1700000||formData.get("verified")!=="yes")
+     return page("<p>Verify the complete schedule before uploading.</p>"+form(token),400);
+    schedules=JSON.parse(await file.text());
+   }
+  }
+  const snapshot=await getStore({name:hq.DATA_STORE,consistency:"strong"})
+    .get(hq.DATA_KEY,{type:"json",consistency:"strong"});
+  if(!history.isBinSnapshot(snapshot))
+   return page("<p>Import your latest verified per-job backup first.</p>"+form(token),409);
+  const plan=batches.planBatches(snapshot,schedules);
+  if(action==="download"){
+   if(!plan.readyForCompleteReviews||plan.held.length>0)
+    return page(summary(plan)+"<p>Resolve missing schedules and held recipients before exporting full reviews.</p>"+form(token),409);
+   const result={version:1,asOf:plan.asOf,recipientCount:plan.recipients,
+    warning:"PRIVATE OWNER ONLY. Send each HTML block only to its listed references. No emails have been sent.",
+    batches:plan.batches.map(b=>({id:b.id,refs:b.refs,reviewHtml:batches.renderReviewHtml(b.card)}))};
+   return new Response(JSON.stringify(result,null,2),{headers:{...headers,
+    "Content-Type":"application/json; charset=utf-8",
+    "Content-Disposition":'attachment; filename="NI-Bin-Guy-private-Christmas-batches.json"'}});
+  }
+  return page(summary(plan)+form(token));
+ }catch{return page("<p>Could not verify the backup or schedule. No messages sent or records changed.</p>"+form(token),400);}
+}
+export const config={path:PATH,method:["GET","POST"],
+ rateLimit:{action:"rate_limit",aggregateBy:"ip",windowSize:60,windowLimit:30}};
