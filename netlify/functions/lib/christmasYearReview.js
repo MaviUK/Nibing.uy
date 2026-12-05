@@ -3,6 +3,30 @@
 // per-job snapshot. Never publish these data by a guessable customer ref.
 const {validDate,effectiveCleaningStreak}=require("./squeegeeCleaningStreak.js");
 const YEAR="2026",MINIMUM=4,DAY=86400000,MAX_AGE=7;
+const SKIP_LABELS=Object.freeze({
+ not_empty:"Bin not empty",not_out:"Bin not out",empty_or_out:"Not empty / not out",
+ access:"Access issue",holiday:"Holiday",weather:"Weather",requested:"Requested skip",
+ other:"Other / unspecified"
+});
+const SKIP_KEYS=Object.keys(SKIP_LABELS);
+function verifiedSkipBreakdown(details,expected,asOf){
+ if(!Array.isArray(details)||details.length>2500)return null;
+ const matched=new Map();
+ for(const d of details){
+  if(!d||typeof d.jobId!=="string"||!validDate(d.date)||
+     !d.date.startsWith(YEAR+"-")||d.date>asOf||!SKIP_KEYS.includes(d.category))return null;
+  const key=d.jobId.toLowerCase()+":"+d.date;
+  if(matched.has(key))return null;
+  matched.set(key,d.category);
+ }
+ const result={};
+ for(const key of SKIP_KEYS)result[key]=0;
+ for(const key of expected){
+  if(!matched.has(key))return null;
+  result[matched.get(key)]++;
+ }
+ return result;
+}
 const CLEAN=new Set(["paid_completed_clean","completed_payment_not_verified"]);
 const LABEL=/^(?:Black|Brown|Blue|Green)(?: \+ (?:Black|Brown|Blue|Green))*$/;
 function ukDay(now){
@@ -34,7 +58,7 @@ function bestInYear(events){
 // explicitly marks active-job information unavailable, rather than guessing.
 // Rows: {customerId,jobId,active,intervalDays,label,quantity?}. quantity
 // must be known to claim an individual physical-bin count/perfect award.
-function buildYearReview(account,subscriptions,{asOf,now=Date.now()}={}){
+function buildYearReview(account,subscriptions,{asOf,now=Date.now(),skipDetails=null}={}){
  if(!account||typeof account.id!=="string"||!Array.isArray(account.jobs)||
     !Array.isArray(account.events)||!validDate(asOf)||!Number.isFinite(now))return null;
  const today=ukDay(now);
@@ -58,7 +82,7 @@ function buildYearReview(account,subscriptions,{asOf,now=Date.now()}={}){
    if(!Number.isSafeInteger(e.quantity)||e.quantity<1||e.quantity>20)return null;
    cleans+=e.quantity;
   }else if(e.event==="recorded_skip"){
-   const k=e.j+":"+e.date;
+   const k=jobs[e.j].id.toLowerCase()+":"+e.date;
    if(!skipDays.has(k)){skipDays.add(k);skips++;}
   }
  }
@@ -76,27 +100,36 @@ function buildYearReview(account,subscriptions,{asOf,now=Date.now()}={}){
    if(typeof s.jobId!=="string"||!s.jobId||seen.has(s.jobId.toLowerCase())||!LABEL.test(s.label))return null;
    const id=s.jobId.toLowerCase(),i=index.get(id);
    seen.add(id);
-   if(i!==undefined&&jobs[i].label!==s.label)return null;
+   // Order of colours is immaterial; a changed historical service mix is not.
+   // Keep the verified current subscription visible but withhold its streak
+   // rather than attributing an old job streak to a different bin.
+   const sameColours=i!==undefined && LABEL.test(jobs[i].label) &&
+     jobs[i].label.split(" + ").sort().join("|")===s.label.split(" + ").sort().join("|");
    const quantity=Number.isSafeInteger(s.quantity)&&s.quantity>=1&&s.quantity<=20?s.quantity:null;
-   const streak=i===undefined?null:Math.min(jobs[i].currentStreak,
+   const streak=!sameColours?null:Math.min(jobs[i].currentStreak,
      effectiveCleaningStreak(byJob[i],{now}).currentStreak);
-   rows.push({label:s.label,streak,quantity});
+   // Grouped services or changing physical quantity are shared job records,
+   // never evidence of an independent streak for each individual bin.
+   const shared=quantity!==1||s.label.includes(" + ")||
+     (i!==undefined&&byJob[i].some(e=>CLEAN.has(e.event)&&e.quantity!==quantity));
+   rows.push({label:s.label,streak,quantity,shared});
    labels.set(s.label,(labels.get(s.label)||0)+1);
   }
   const seq=new Map();
   rows=rows.map(row=>{
    const i=(seq.get(row.label)||0)+1;seq.set(row.label,i);
-   return {...row,display:row.label+(row.quantity===1&&!row.label.includes(" + ")?" bin":" job")+
+   return {...row,display:row.label+(row.shared?(row.quantity&&row.quantity>1?" x"+row.quantity+" job":" job"):" bin")+
     (labels.get(row.label)>1?" "+i:"")};
   });
   activeJobs=rows.length;
   if(rows.every(r=>r.quantity!==null))activeBins=rows.reduce((n,r)=>n+r.quantity,0);
   // Grouped/multi-bin records cannot prove an individual streak for every
   // physical bin, and no-history jobs must never qualify by default.
-  perfect=rows.length>0&&rows.every(r=>r.quantity===1&&!r.label.includes(" + ")&&r.streak!==null&&r.streak>=MINIMUM);
+  perfect=rows.length>0&&rows.every(r=>!r.shared&&r.streak!==null&&r.streak>=MINIMUM);
  }
  const badge=perfect?"PERFECT STREAK":
   best>=12?"CLEAN MACHINE":rows.some(r=>r.streak!==null&&r.streak>=4)?"STREAK STARTER":"THANK YOU";
- return {version:1,asOf,cleans,skips,best,activeBins,activeJobs,rows,perfect,badge};
+ const skipBreakdown=verifiedSkipBreakdown(skipDetails,skipDays,asOf);
+ return {version:1,asOf,cleans,skips,best,activeBins,activeJobs,rows,perfect,badge,skipBreakdown};
 }
-module.exports={buildYearReview,bestInYear,YEAR,MAX_AGE};
+module.exports={buildYearReview,bestInYear,YEAR,MAX_AGE,SKIP_LABELS,SKIP_KEYS};
