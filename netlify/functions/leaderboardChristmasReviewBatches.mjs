@@ -1,10 +1,11 @@
-// Read-only owner-only campaign planner. No email delivery or writes.
+// Owner-only campaign planner. Saves only the verified reduced private schedule; no email delivery or Squeegee writes.
 import {getStore} from "@netlify/blobs";
 import owner from "./lib/leaderboardOwnerAuth.js";
 import csrf from "./lib/leaderboardOwnerCsrf.js";
 import hq from "./lib/customerHQ.js";
 import history from "./lib/squeegeePreviewBinHistory.js";
 import batches from "./lib/christmasYearReviewBatches.js";
+import scheduleCache from "./lib/christmasYearReviewScheduleStore.js";
 const PATH="/leaderboard-admin/christmas-review/batches";
 const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store",
  "Pragma":"no-cache","X-Robots-Tag":"noindex, nofollow, noarchive",
@@ -15,7 +16,7 @@ const page=(body,status=200)=>new Response('<!doctype html><html lang="en"><meta
 function form(token){
  return '<form id="christmas-schedule-form" method="post" action="'+PATH+'" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+esc(token)+'">'+
  '<label>Current Squeegee backup (.sqg, processed privately on this device)<input type="file" id="christmas-backup" accept=".sqg"></label><label>Or use the prepared four-weekly schedule (JSON, same backup date)<input type="file" id="christmas-schedule-json" name="schedule" accept=".json,application/json"></label><p id="christmas-schedule-status" role="status" aria-live="polite"></p>'+
- '<label><input type="checkbox" name="verified" value="yes"> I have verified that this backup or schedule is current and complete.</label>'+
+ '<label><input type="checkbox" name="verified" value="yes"> I confirm this is the current complete backup or schedule, and authorise saving its reduced subscription summary privately for subsequent previews.</label>'+
  '<label>Optional customer reference for individual preview<input type="text" name="reference" maxlength="30" autocomplete="off"></label><p><button name="action" value="preview">PREVIEW ONE CUSTOMER</button></p><p><button name="action" value="inspect">COUNT EXACT-REVIEW BATCHES</button></p>'+
  '<p><button name="action" value="download">DOWNLOAD PRIVATE BATCH PLAN</button></p></form>';
 }
@@ -51,10 +52,25 @@ export default async function handler(request,context){
     schedules=JSON.parse(await file.text());
    }
   }
-  const snapshot=await getStore({name:hq.DATA_STORE,consistency:"strong"})
-    .get(hq.DATA_KEY,{type:"json",consistency:"strong"});
+  const savedHistory=await getStore({name:hq.DATA_STORE,consistency:"strong"})
+    .getWithMetadata(hq.DATA_KEY,{type:"json",consistency:"strong"});
+  const snapshot=savedHistory?.data;
   if(!history.isBinSnapshot(snapshot))
    return page("<p>Import your latest verified per-job backup first.</p>"+form(token),409);
+  const privateStore=getStore({name:scheduleCache.STORE,consistency:"strong"});
+  const revision=savedHistory?.etag;
+  if(schedules!==null){
+   try{
+    schedules=await scheduleCache.saveSchedule(privateStore,{schedule:schedules,snapshot,revision});
+   }catch{
+    return page("<p>The subscription schedule could not be saved. Select the complete original Squeegee backup matching the imported history date ("+esc(snapshot.asOf)+"). No customer records or scores changed.</p>"+form(token),409);
+   }
+  }else{
+   schedules=await scheduleCache.loadSchedule(privateStore,{snapshot,revision});
+  }
+  const scheduleStatus=schedules?
+   '<section><strong>Verified schedule saved</strong><p>Backup: '+esc(snapshot.asOf)+'. Select a customer reference without uploading the backup again. A new leaderboard import requires a new matching schedule.</p></section>':
+   '<section><strong>Current subscriptions not yet saved</strong><p>Upload the same complete Squeegee backup as your imported history ('+esc(snapshot.asOf)+') once, tick the confirmation box, and request a preview or batch count. The verified four-weekly bins and streaks will then be retained for subsequent previews.</p></section>';
   const plan=batches.planBatches(snapshot,schedules);
   if(action==="preview"){
    if(!/^[A-Za-z0-9-]{1,30}$/.test(reference))
@@ -62,11 +78,11 @@ export default async function handler(request,context){
    const group=plan.batches.find(b=>b.refs.some(ref=>ref.toLowerCase()===reference.toLowerCase()));
    if(!group)return page("<p>No eligible verified review for that reference.</p>"+form(token),404);
    return page("<p>Private owner preview for "+esc(reference)+". No messages sent.</p>"+batches.renderReviewHtml(group.card)+
-    "<p>To verify active bins and detailed skip reasons, select the current backup when requesting a preview.</p>"+form(token));
+    scheduleStatus+form(token));
   }
   if(action==="download"){
    if(!plan.readyForCompleteReviews)
-    return page(summary(plan)+"<p>Resolve missing schedules for eligible recipients before exporting full reviews.</p>"+form(token),409);
+    return page(scheduleStatus+summary(plan)+"<p>Resolve missing schedules for eligible recipients before exporting full reviews.</p>"+form(token),409);
    const result={version:1,asOf:plan.asOf,recipientCount:plan.recipients,
     heldForReview:plan.held,warning:"PRIVATE OWNER ONLY. Exclude all held references. Send each HTML block only to its listed references. No emails have been sent.",
     batches:plan.batches.map(b=>({id:b.id,refs:b.refs,reviewHtml:batches.renderReviewHtml(b.card)}))};
@@ -74,7 +90,7 @@ export default async function handler(request,context){
     "Content-Type":"application/json; charset=utf-8",
     "Content-Disposition":'attachment; filename="NI-Bin-Guy-private-Christmas-batches.json"'}});
   }
-  return page(summary(plan)+form(token));
+  return page(scheduleStatus+summary(plan)+form(token));
  }catch{return page("<p>Could not verify the backup or schedule. No messages sent or records changed.</p>"+form(token),400);}
 }
 // Netlify discovers function routes statically; keep this path literal.
