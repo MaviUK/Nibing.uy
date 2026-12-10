@@ -1512,7 +1512,7 @@ function Hero({ onBook, onContact, onChallenge, onBinChecker, onCoverage }) {
 
       <div className="n64-scoreboard" aria-label="Our cleaning statistics">
         <div className="n64-score">
-          <span className="n64-score-title">Bins Cleaned</span>
+          <span className="n64-score-title">Bins <br />Cleaned</span>
           <strong className="n64-score-value">{Number(totalBinsCleaned).toLocaleString("en-GB")}</strong>
         </div>
         <div className="n64-score">
@@ -1520,7 +1520,7 @@ function Hero({ onBook, onContact, onChallenge, onBinChecker, onCoverage }) {
           <strong className="n64-score-value">{todaysArea || "County Down"}</strong>
         </div>
         <div className="n64-score">
-          <span className="n64-score-title">Monthly Customers</span>
+          <span className="n64-score-title">Monthly <br />Customers</span>
           <strong className="n64-score-value">{Number(totalMonthlyCustomers).toLocaleString("en-GB")}</strong>
         </div>
       </div>
