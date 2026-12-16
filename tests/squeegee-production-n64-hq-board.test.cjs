@@ -1,5 +1,5 @@
 "use strict";
-const {test}=require("node:test");
+const {test,beforeEach,afterEach}=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
@@ -15,6 +15,11 @@ const guard=require("../netlify/functions/lib/squeegeeProductionGuard");
 const id1="11111111-1111-4111-8111-111111111111",id2="22222222-2222-4222-8222-222222222222";
 const a1=history.canonicalLegacyRef(id1),a2=history.canonicalLegacyRef(id2);
 const key=Buffer.alloc(32,7),asOf="2026-11-05";
+// Keep the fixed backup fixture inside its freshness and consent windows.
+// Explicit expiry-boundary tests still supply their own timestamps.
+const realDateNow=Date.now;
+beforeEach(()=>{Date.now=()=>Date.parse("2026-11-10T12:00:00Z");});
+afterEach(()=>{Date.now=realDateNow;});
 function fixture(){
  const accounts=[
   {id:id1,ref:"123",email:"sarah@example.test",firstName:"Sarah",town:"Bangor",points:20},
