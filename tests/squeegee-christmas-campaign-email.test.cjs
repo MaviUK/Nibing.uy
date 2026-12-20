@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {renderCampaignEmail}=require("../netlify/functions/lib/christmasCampaignEmail.js");
+const {renderCampaignEmail,renderBulkCampaignEmail,renderPrivateCampaignEmail}=require("../netlify/functions/lib/christmasCampaignEmail.js");
 const card={version:1,asOf:"2026-12-05",cleans:37,skips:1,best:13,activeBins:2,activeJobs:2,rows:[{label:"Black",display:"Black",quantity:1,streak:13},{label:"Brown",display:"Brown",quantity:1,streak:8}],perfect:false,badge:"CLEAN MACHINE",skipVisits:[{label:"Brown bin",date:"2026-03-16"}]};
 test("complete Christmas email includes real review values and original artwork, not sample data or private image URL",()=>{
  const html=renderCampaignEmail(card);
@@ -19,4 +19,13 @@ test("unverified schedules and invalid review data are not emitted as complete e
  assert.throws(()=>renderCampaignEmail({...card,activeBins:null}),/verified_review/);
  assert.throws(()=>renderCampaignEmail({...card,cleans:-1}),/verified_review/);
  assert.throws(()=>renderCampaignEmail(null),/verified_review/);
+});
+
+test("Christmas emails include one Google review button with the same public link for everyone",()=>{
+ const emails=[renderCampaignEmail(card),renderBulkCampaignEmail("a".repeat(64)),renderPrivateCampaignEmail("b".repeat(64))];
+ for(const html of emails){
+  const buttons=html.match(/<a\b[^>]*>LEAVE A GOOGLE REVIEW<\/a>/g)||[];
+  assert.equal(buttons.length,1);
+  assert.ok(buttons[0].includes('href="https://g.page/r/CTWBGZGOixmiEBE/review"'));
+ }
 });
