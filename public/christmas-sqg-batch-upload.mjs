@@ -46,3 +46,23 @@ if(form&&raw&&prepared&&status){
   }finally{worker?.terminate();busy=false;}
  });
 }
+
+// Copy the decoded textarea value, including the Squeegee merge fields.
+const copyButton=document.getElementById("copy-bulk-html");
+const bulkHtml=document.getElementById("bulk-email-html");
+const copyStatus=document.getElementById("bulk-copy-status");
+if(copyButton&&bulkHtml&&copyStatus){
+ copyButton.addEventListener("click",async()=>{
+  copyStatus.textContent="";
+  try{
+   await navigator.clipboard.writeText(bulkHtml.value);
+   copyStatus.textContent="HTML copied. Paste it into Squeegee.";
+  }catch{
+   bulkHtml.focus({preventScroll:true});
+   bulkHtml.select();
+   bulkHtml.setSelectionRange(0,bulkHtml.value.length);
+   copyStatus.textContent="HTML selected. Choose Copy on your device, then paste into Squeegee.";
+  }
+ });
+ copyButton.hidden=false;
+}
