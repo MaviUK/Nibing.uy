@@ -44,6 +44,52 @@ test("production sender is strictly disabled by default and on preview host",()=
     SQUEEGEE_PRODUCTION_WRITES_PAUSED:"true"},"nibing.uy"),false);
 });
 
+test("only explicit public aliases with successful matching v3 verification map to the canonical sender",()=>{
+  for(const host of ["nibinguy.co.uk","nibinguy.uk","nibinguy.com","nibinguy.info"]){
+    const verified={ok:true,data:{success:true,hostname:host,action:"booking_submit",score:0.9}};
+    assert.equal(dispatch.isPublicBookingAlias(host),true);
+    assert.equal(dispatch.verifiedBookingDispatchHost(host,verified,"booking_submit"),"nibing.uy");
+    assert.equal(dispatch.issuerConfigured(env,host),false);
+    for(const rejected of [
+      {ok:false,data:verified.data},
+      {ok:true},
+      {ok:true,data:{...verified.data,success:false}},
+      {ok:true,data:{...verified.data,hostname:"nibing.uy"}},
+      {ok:true,data:{...verified.data,action:"contact_submit"}},
+      {ok:true,data:{...verified.data,score:undefined}},
+    ])assert.equal(dispatch.verifiedBookingDispatchHost(host,rejected,"booking_submit"),null);
+    assert.equal(guard.isVerifiedProductionScope({...scope,hostname:host}),false);
+  }
+  for(const host of ["other.example","deploy-preview-77--nibinguy.netlify.app",
+      "nibinguy.info.example","www.nibinguy.info",""]){
+    assert.equal(dispatch.verifiedBookingDispatchHost(host,{
+      ok:true,data:{success:true,hostname:host,action:"booking_submit",score:0.9},
+    },"booking_submit"),null);
+  }
+  assert.equal(dispatch.verifiedBookingDispatchHost("nibing.uy",null,"booking_submit"),"nibing.uy");
+});
+
+test("verified alias handoff targets the canonical signed production receiver",async()=>{
+  const host="nibinguy.info";
+  const eventHost=dispatch.verifiedBookingDispatchHost(host,{
+    ok:true,data:{success:true,hostname:host,action:"booking_submit",score:0.9},
+  },"booking_submit");
+  let calls=0;
+  const r=await dispatch.dispatchAcceptedProductionBooking(payload,{
+    channel:"email",eventHost,ownerReceipt,env,
+    fetchImpl:async(url,options)=>{
+      calls++;
+      assert.equal(url,"https://nibing.uy/api/squeegee-production-auto-sync");
+      assert.equal(guard.verifyProductionEvent(options.body,
+        options.headers["X-NBG-Auto-Timestamp"],
+        options.headers["X-NBG-Auto-Signature"],{env,scope}),true);
+      return {status:202};
+    },
+  });
+  assert.equal(r.queued,true);
+  assert.equal(calls,1);
+});
+
 test("signed production handoff uses independent credentials and never calls fetch on disabled site",async()=>{
   let called=0;
   const result=await dispatch.dispatchAcceptedProductionBooking(payload,{
@@ -131,6 +177,10 @@ test("ordinary live booking receipts are unchanged while production feature flag
   assert.match(source,/dispatchAcceptedProductionBooking\(payload/);
   assert.match(source,/productionGuard\.CERT_STORE:ownerCertificate\.STORE/);
   assert.match(source,/recordAutoNoDispatch/);
+  assert.match(source,/verifiedBookingDispatchHost\(/);
+  assert.match(source,/eventHost:productionBookingHost,ownerReceipt/);
+  assert.match(source,/sourceHost: syncHost/);
+  assert.ok(source.indexOf("invalidAliasVerification")<source.indexOf("const claim = await claimBookingSubmission"));
 });
 
 test("street booking prices exactly match Squeegee server verification",()=>{
