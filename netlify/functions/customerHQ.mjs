@@ -6,6 +6,7 @@ import {getStore} from "@netlify/blobs";
 import {Resend} from "resend";
 import api from "./lib/squeegeeApiV3.js";
 import prodGuard from "./lib/squeegeeProductionGuard.js";
+import aliasGuest from "./lib/publicAliasGuestCheck.js";
 import {createProductionClient} from "./lib/squeegeeProductionApi.js";
 import auth from "./lib/customerHQ.js";
 import nameConsents from "./lib/squeegeeLeaderboardNameConsent.js";
@@ -262,7 +263,13 @@ async function sendLoginCode(email,code){
 }
 export default async function handler(request,context) {
   const access=readContext(request,context);
-  if(!access)return respond(404,{error:"not_found"});
+  if(!access){
+    // Resolve the public XP HUD as a guest on the registered alias domains.
+    // This must return before any private stores, sessions or Squeegee reads.
+    if(aliasGuest.isAnonymousAliasScoreCheck(request,context))
+      return respond(200,{ready:false,authenticated:false});
+    return respond(404,{error:"not_found"});
+  }
   if(!["GET","POST"].includes(request.method))
     return respond(405,{error:"method_not_allowed"});
   const ledger=authStore();
