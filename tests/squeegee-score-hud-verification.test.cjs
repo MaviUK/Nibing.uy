@@ -344,3 +344,52 @@ test("level animation waits for verified progress and marks remote-earned flags 
   assert.match(scoreboard,/accountAchievementMode === "loading"|"loading"\)/);
   assert.match(scoreboard,/accountAchievementMode==="verified"&&accountEarnedKeys\.has\(key\)/);
 });
+
+test("registered production aliases resolve plain XP checks as anonymous visitors only",async()=>{
+  const {isAnonymousAliasScoreCheck}=require("../netlify/functions/lib/publicAliasGuestCheck");
+  const {SITE_ID}=require("../netlify/functions/lib/squeegeeProductionGuard");
+  const scope={site:{id:SITE_ID},deploy:{context:"production"}};
+  for(const host of ["nibinguy.co.uk","nibinguy.uk","nibinguy.com","nibinguy.info"]){
+    const req=new Request("https://"+host+"/api/customer-hq",{
+      headers:{Cookie:"private-session=ignored"}
+    });
+    assert.equal(isAnonymousAliasScoreCheck(req,scope),true,host);
+    const h=scoreboardInBrowser({
+      getCustomerHQ:async()=>({
+        ok:true,json:async()=>({ready:false,authenticated:false}),
+      }),
+      localXP:150,
+    });
+    const game=h.window.n64Score;
+    assert.equal(game.levelStatus("what-we-do"),"pending");
+    await tick();
+    assert.equal(game.levelStatus("what-we-do"),"ready");
+    assert.equal(game.awardLevel("what-we-do"),true);
+    assert.equal(game.points(),200);
+    assert.equal(game.awardLevel("what-we-do"),false);
+    assert.equal(game.levelStatus("what-we-do"),"earned");
+  }
+  for(const url of [
+    "https://nibing.uy/api/customer-hq",
+    "https://deploy-preview-77--nibinguy.netlify.app/api/customer-hq",
+    "https://nibinguy.info.example.test/api/customer-hq",
+    "https://www.nibinguy.info/api/customer-hq",
+    "http://nibinguy.info/api/customer-hq",
+    "https://nibinguy.info:8443/api/customer-hq",
+    "https://nibinguy.info/api/customer-hq?view=rank-summary",
+    "https://nibinguy.info/api/customer-hq?view=christmas-review",
+    "https://nibinguy.info/api/customer-hq/other",
+  ])assert.equal(isAnonymousAliasScoreCheck(new Request(url),scope),false,url);
+  const url="https://nibinguy.info/api/customer-hq";
+  for(const method of ["POST","HEAD","PUT","DELETE","OPTIONS"])
+    assert.equal(isAnonymousAliasScoreCheck(new Request(url,{method}),scope),false,method);
+  assert.equal(isAnonymousAliasScoreCheck(new Request(url),{
+    ...scope,deploy:{context:"deploy-preview"},
+  }),false);
+  assert.equal(isAnonymousAliasScoreCheck(new Request(url),{
+    ...scope,site:{id:"another-site"},
+  }),false);
+  assert.equal(isAnonymousAliasScoreCheck(new Request(url),{}),false);
+  const backend=fs.readFileSync(path.join(ROOT,"netlify/functions/customerHQ.mjs"),"utf8");
+  assert.match(backend,/if\(!access\)\{[\s\S]*?if\(aliasGuest\.isAnonymousAliasScoreCheck\(request,context\)\)\s+return respond\(200,\{ready:false,authenticated:false\}\);\s+return respond\(404,\{error:"not_found"\}\);\s+\}[\s\S]*?const ledger=authStore\(\);/);
+});
