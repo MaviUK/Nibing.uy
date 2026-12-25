@@ -11,6 +11,24 @@ const {acceptedEventBooking,normalOwnerReceipt}=
 const guard=require("./squeegeeProductionGuard");
 const ORIGIN="https://nibing.uy";
 const MAX_BODY=30000;
+// These are the owner's configured public aliases, not wildcard domains or
+// Netlify preview hosts. Keep the signed receiver on the canonical origin.
+const PUBLIC_BOOKING_ALIASES=new Set([
+  "nibinguy.co.uk","nibinguy.uk","nibinguy.com","nibinguy.info",
+]);
+function isPublicBookingAlias(host) {
+  return PUBLIC_BOOKING_ALIASES.has(host);
+}
+function verifiedBookingDispatchHost(host,recaptcha,action) {
+  if(host===guard.PRODUCTION_HOST)return guard.PRODUCTION_HOST;
+  // Do not turn a Host header alone, a preview proof, or a token minted
+  // on another site into permission to issue a production handoff.
+  if(!isPublicBookingAlias(host) ||
+     recaptcha?.ok!==true || recaptcha?.data?.success!==true ||
+     recaptcha.data.hostname!==host || recaptcha.data.action!==action ||
+     !Number.isFinite(recaptcha.data.score))return null;
+  return guard.PRODUCTION_HOST;
+}
 function issuerConfigured(env=process.env,eventHost="") {
   return eventHost===guard.PRODUCTION_HOST &&
     env?.SQUEEGEE_PRODUCTION_AUTO_SYNC_ENABLED==="true" &&
@@ -71,4 +89,4 @@ async function dispatchAcceptedProductionBooking(payload,{
     return {queued:false,reason:"production_handoff_uncertain_reconcile"};
   }finally{clearTimeout(timer);}
 }
-module.exports={ORIGIN,issuerConfigured,dispatchAcceptedProductionBooking};
+module.exports={ORIGIN,isPublicBookingAlias,verifiedBookingDispatchHost,issuerConfigured,dispatchAcceptedProductionBooking};
