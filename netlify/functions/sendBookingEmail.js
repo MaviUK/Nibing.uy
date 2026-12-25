@@ -304,8 +304,14 @@ exports.handler = async (event) => {
       })),
     ]);
 
-    if (!recaptcha.ok) {
-      console.warn("reCAPTCHA blocked booking:", recaptcha.reason, recaptcha.data || "");
+    const syncHost=String(event?.headers?.host||event?.headers?.Host||"").toLowerCase();
+    const productionBookingHost=productionDispatch.verifiedBookingDispatchHost(
+      syncHost,recaptcha,source==="street-signup"?"street_booking_submit":"booking_submit");
+    const invalidAliasVerification=productionDispatch.isPublicBookingAlias(syncHost) &&
+      !productionBookingHost;
+    if (!recaptcha.ok || invalidAliasVerification) {
+      console.warn("reCAPTCHA blocked booking:",
+        recaptcha.ok?"alias_origin_or_action_mismatch":recaptcha.reason, recaptcha.data || "");
       return {
         statusCode: 403,
         body: JSON.stringify({ error: "Anti-bot check failed" }),
@@ -328,11 +334,10 @@ exports.handler = async (event) => {
     if (!submission.ok) return submissionErrorResponse(submission);
     // The preview worker must send the owner the SAME PDF already given to
     // the customer. Stage those exact bytes BEFORE accepting the booking.
-    const syncHost=String(event?.headers?.host||event?.headers?.Host||"").toLowerCase();
     const isPreview1=syncHost==="deploy-preview-77--nibinguy.netlify.app";
-    const isProductionHost=syncHost===productionGuard.PRODUCTION_HOST;
+    const isProductionHost=productionBookingHost===productionGuard.PRODUCTION_HOST;
     const productionSyncEnabled=productionDispatch.issuerConfigured(
-      process.env,syncHost);
+      process.env,productionBookingHost);
     const previewSyncEnabled=isPreview1 &&
       autoDispatchConfigured(process.env) &&
       rollout.acceptedForRollout(payload,"email",process.env);
@@ -544,7 +549,7 @@ exports.handler = async (event) => {
     // This NEVER makes a second dispatch; the final block awaits this one.
     const dispatchToApprovedWorker=()=>productionSyncEnabled?
       productionDispatch.dispatchAcceptedProductionBooking(payload,{
-        channel:"email",eventHost:syncHost,ownerReceipt,
+        channel:"email",eventHost:productionBookingHost,ownerReceipt,
       }):
       dispatchAcceptedBooking(payload,{
         channel:"email",eventHost:syncHost,ownerReceipt,
